@@ -268,7 +268,10 @@
   .persp[aria-expanded="true"] { border-color: #9de8fa; }
   .persp .k { color: #93a1ae; font-size: 12px; }
   .persp .chev { margin-left: auto; color: #6f7d8a; transform: rotate(90deg); }
-  .persp-pop { top: calc(100% + 6px); left: 0; right: 0; width: auto; transform: none; z-index: 6; }
+  .persp .chev { transition: transform 0.15s; }
+  .persp[aria-expanded="true"] .chev { transform: rotate(-90deg); }
+  .persp[aria-expanded="true"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .persp-drawer { padding: 10px; border: 1px solid #9de8fa; border-top: 0; border-radius: 0 0 6px 6px; background: #0f1720; }
   .persp-pad { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 6px; cursor: grab; touch-action: none;
                outline-offset: 2px; background: #000; }
   .persp-pad:active { cursor: grabbing; }
@@ -533,10 +536,10 @@
           <span id="pattern-rotation"></span>
         </div>
         <div class="persp-wrap">
-          <button id="persp" class="persp" type="button" aria-haspopup="dialog" aria-expanded="false">
+          <button id="persp" class="persp" type="button" aria-expanded="false" aria-controls="persp-pop">
             <span class="k">Perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
           </button>
-          <div id="persp-pop" class="pop persp-pop" role="dialog" aria-label="Perspective" hidden>
+          <div id="persp-pop" class="persp-drawer" role="group" aria-label="Perspective" hidden>
             <div id="persp-pad" class="persp-pad" tabindex="0" role="application"
                  aria-label="Perspective: drag up and down to tilt, sideways to turn; or use the arrow keys">
               <div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay" hidden></div>
@@ -894,6 +897,15 @@
   function overlayLayerCss(scale) {
     return overlay.on && overlayImage ? placedCss(overlay, overlayImage, scale) : HIDDEN;
   }
+  // A pattern picture, decoded once; a layer switches to it only when it is ready, so a layer never
+  // shows blank between two pictures (which flashed while dragging).
+  function decoded(tile) {
+    if (!tile.ready) {
+      tile.image = Object.assign(new Image(), {src: tile.url});
+      tile.ready = tile.image.decode().catch(() => {});
+    }
+    return tile.ready;
+  }
   // Paint the picture layers of a screen or a placer; `upto` stops after the named layer.
   function paintLayers(box, scale, upto = "overlay") {
     const get = name => box.querySelector(`:scope > .${name}`);
@@ -906,7 +918,14 @@
       ? patternField(pattern.kind, pattern.size, patternColor.value, pattern.rotation)
       : patternTile(pattern.kind, pattern.size, patternColor.value));
     pat.hidden = !tile;
-    if (tile) {
+    if (tile) pat.dataset.want = tile.url;
+    if (tile && pat.dataset.shown !== tile.url) {  // keep the old picture until this one is ready
+      decoded(tile).then(() => {
+        if (pat.dataset.want !== tile.url) return;
+        pat.dataset.shown = tile.url;
+        paintLayers(box, scale, upto);
+      });
+    } else if (tile) {
       pat.style.backgroundImage = `url("${tile.url}")`;
       pat.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
       pat.style.opacity = pattern.opacity / 100;
@@ -937,11 +956,17 @@
     const screen = byId("screen");
     paintScreen(screen, currentState);
     const current = frameIsCurrent();
-    preview.hidden = !current;
-    if (current && preview.getAttribute("src") !== frame.url) {
+    if (!current) preview.hidden = true;
+    else if (preview.getAttribute("src") !== frame.url) {
+      // Show a new frame once it is decoded; until then the live preview underneath stands in.
+      preview.hidden = true;
       preview.src = frame.url;
       preview.alt = `${stateNames[currentState]} screen, as the firmware draws it`;
-    }
+      const url = frame.url;
+      preview.decode().catch(() => {}).then(() => {
+        if (frameIsCurrent() && frame.url === url) preview.hidden = false;
+      });
+    } else if (preview.complete) preview.hidden = false;
     screen.classList.toggle("loading", !current && !layers[currentState]?.url);
     byId("photo-thumb").style.background = photoThumbCss();
     drawPatternSwatches();
@@ -1869,7 +1894,6 @@
     byId("pattern-on").setAttribute("aria-checked", String(pattern.on));
     byId("pattern-options").hidden = !pattern.on;
     patternFields.forEach(field => field.refresh());
-    if (!pattern.on) closePerspective();
     showPerspective();
     byId("patterns").querySelectorAll("button").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.kind === pattern.kind));
@@ -1913,28 +1937,28 @@
     patternFields.forEach(field => field.refresh());
     update();
   }
-  function closePerspective() {
-    byId("persp-pop").hidden = true;
-    byId("persp").setAttribute("aria-expanded", "false");
-  }
-  byId("persp").addEventListener("click", () => {
-    if (!perspPop.hidden) return closePerspective();
-    perspPop.hidden = false;
-    byId("persp").setAttribute("aria-expanded", "true");
+  function openPerspective(open, scroll = true) {
+    byId("persp-pop").hidden = !open;
+    byId("persp").setAttribute("aria-expanded", String(open));
+    if (!open) return;
     showPerspective();
-    perspPop.scrollIntoView({block: "nearest", behavior: "smooth"});
-  });
+    if (scroll) byId("persp-pop").scrollIntoView({block: "nearest", behavior: "smooth"});
+  }
+  byId("persp").addEventListener("click", () => { openPerspective(perspPop.hidden); saveState(); });
   perspPad.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
     perspPad.setPointerCapture(event.pointerId);
     perspPad.focus({preventScroll: true});
     const start = {x: event.clientX, y: event.clientY, tilt: pattern.tilt, rotation: pattern.rotation};
-    const move = e => setView(start.tilt - (e.clientY - start.y) / 2, start.rotation + (e.clientX - start.x) / 2);
-    const end = () => {
+    const move = e => {
+      if (!(e.buttons & 1)) return end();  // WebKit can lose the release; hovering must not tilt
+      setView(start.tilt - (e.clientY - start.y) / 2, start.rotation + (e.clientX - start.x) / 2);
+    };
+    function end() {
       perspPad.removeEventListener("pointermove", move);
       perspPad.removeEventListener("pointerup", end);
       perspPad.removeEventListener("pointercancel", end);
-    };
+    }
     perspPad.addEventListener("pointermove", move);
     perspPad.addEventListener("pointerup", end);
     perspPad.addEventListener("pointercancel", end);
@@ -1948,14 +1972,6 @@
   });
   byId("persp-mirror").addEventListener("click", () => { pattern.mirror = !pattern.mirror; update(); });
   byId("persp-flat").addEventListener("click", () => { pattern.tilt = 0; update(); });
-  document.addEventListener("pointerdown", event => {
-    if (!perspPop.hidden && !perspPop.parentElement.contains(event.target) && !numPop.contains(event.target)) closePerspective();
-  }, true);
-  document.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || perspPop.hidden || document.activeElement?.tagName === "INPUT") return;
-    closePerspective();
-    byId("persp").focus();
-  });
 
   // ---- Overlay picture ----
   // Shrunk here to at most 320 screen pixels wide; PNG keeps a logo's transparency.
@@ -2074,6 +2090,7 @@
       activeTheme: defaultTheme ? activeTheme : null,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
+      perspectiveOpen: !byId("persp-pop").hidden,
       panelScroll: Math.round(document.querySelector("aside").scrollTop),
       scrollY: Math.round(window.scrollY),
     };
@@ -2908,6 +2925,7 @@
       if (saved?.pickerOpen && stops.includes(selectedStop) && (kind === "linear" || kind === "radial")) {
         openPicker(selectedStop, false);
       }
+      openPerspective(saved?.perspectiveOpen === true, false);
       requestAnimationFrame(() => {
         fitStation();
         document.querySelector("aside").scrollTop = inRange(saved?.panelScroll, 0, 1e6) ? saved.panelScroll : 0;
