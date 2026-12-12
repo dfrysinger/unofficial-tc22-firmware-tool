@@ -990,6 +990,48 @@ class PatternTests(unittest.TestCase):
                     self.assertEqual(layer.size, (320, 240))
                     self.assertGreater(sum(layer.getchannel("A").histogram()[128:]), 300)  # something is drawn
 
+    def test_blend_formulas_match_css(self):
+        blend = editor.blend
+        self.assertAlmostEqual(blend("multiply", 128, 128), 128 * 128 / 255)
+        self.assertAlmostEqual(blend("screen", 0, 200), 200)
+        self.assertAlmostEqual(blend("difference", 200, 50), 150)
+        self.assertAlmostEqual(blend("overlay", 51, 255), 102)  # dark backdrop: multiply by twice
+        self.assertAlmostEqual(blend("soft-light", 255, 0), 255)
+        self.assertAlmostEqual(blend("normal", 10, 99), 99)
+
+    def test_blended_pattern_on_pictures_and_gradients(self):
+        from PIL import Image
+        pattern = {"kind": "checker", "opacity": 100, "size": 64, "color": "#4080ff", "blend": "multiply"}
+        layers = editor.overlays({"pattern": pattern})
+        on = (100, 10)  # a pixel the checker covers
+        self.assertEqual(layers[0][0].getpixel(on)[3], 255)
+        picture = editor.decode_pixels(editor.with_overlay(Image.new("RGB", editor.SIZE, (200, 200, 200)), layers))
+        gradient = editor.decode_pixels(editor.gradient_pixels(
+            {"kind": "linear", "angle": 180, "stops": [(0, (200, 200, 200)), (1, (200, 200, 200))]}, layers))
+        want = [200 * c / 255 for c in (0x40, 0x80, 0xff)]
+        for got in (picture.getpixel(on), gradient.getpixel(on)):
+            for channel, expected in zip(got, want):
+                self.assertLessEqual(abs(channel - expected), 8)  # RGB565 steps
+        self.assertLessEqual(abs(picture.getpixel((10, 10))[0] - 200), 8)  # uncovered: the background
+        with self.assertRaises(ValueError):
+            editor.overlays({"pattern": {**pattern, "blend": "burn"}})
+
+    def test_weight_thickens_lines(self):
+        for kind in ("grid", "lines", "diagonal", "crosshatch", "plus", "waves", "dots", "rings", "spiral"):
+            with self.subTest(kind=kind):
+                def cover(weight):
+                    alpha = editor.pattern_overlay({"kind": kind, "opacity": 100, "size": 16, "weight": weight}).getchannel("A")
+                    return sum(alpha.getdata())
+                self.assertEqual(cover(1), sum(editor.pattern_overlay({"kind": kind, "opacity": 100, "size": 16}).getchannel("A").getdata()))
+                self.assertGreater(cover(3), cover(1) * 2)
+        lines = editor.pattern_overlay({"kind": "lines", "opacity": 100, "size": 8, "weight": 3}).getchannel("A")
+        self.assertEqual([lines.getpixel((0, y)) for y in range(8)], [255, 255, 255, 0, 0, 0, 0, 0])
+        floor = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "weight": 4, "tilt": 60})
+        self.assertIsNotNone(floor)
+        for bad in (0, 17, 2.5):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                editor.pattern_overlay({"kind": "grid", "opacity": 50, "size": 16, "weight": bad})
+
     def test_tilted_floor_recedes_to_a_horizon(self):
         flat = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16})
         self.assertEqual(flat.tobytes(), editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 0, "mirror": True}).tobytes())

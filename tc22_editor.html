@@ -110,6 +110,7 @@
   .screen { position: relative; overflow: hidden; background: #000; }
   .screen > .bg, .screen > .photo, .screen > .pattern, .screen > .overlay, .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; }
   .screen > .pattern { image-rendering: pixelated; }
+  .screen, .persp-pad { isolation: isolate; }  /* the pattern blends with the screen's own layers only */
   .screen > .text { image-rendering: pixelated; }
   .screen > .text.blend { mix-blend-mode: screen; }  /* light text drawn on black: "screen" drops the black */
   .screen > .frame { image-rendering: pixelated; }
@@ -262,6 +263,15 @@
   /* Pattern overlay. */
   .pattern-head { display: flex; align-items: center; justify-content: space-between; }
   .persp-wrap { position: relative; margin-top: 6px; }
+  .sliders.blend-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); margin-top: 6px; }
+  .blend { display: flex; align-items: center; height: 30px; min-width: 0; border: 1px solid #2a3442; border-radius: 6px; background: #0f1720; }
+  .blend:hover { border-color: #3a4757; }
+  .blend:focus-within { border-color: #9de8fa; }
+  .blend .k { flex: none; padding: 0 6px 0 9px; color: #93a1ae; font-size: 12px; }
+  .blend .chev { flex: none; margin-right: 10px; color: #6f7d8a; transform: rotate(90deg); pointer-events: none; }
+  .blend select { flex: 1; min-width: 0; height: 100%; padding: 0 6px 0 0; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
+                  color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
+  .blend select option { background: #1b2530; }
   .persp { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 10px 0 9px; border: 1px solid #2a3442;
            border-radius: 6px; background: #0f1720; color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
   .persp:hover { border-color: #3a4757; }
@@ -535,6 +545,10 @@
           <span id="pattern-size"></span>
           <span id="pattern-rotation"></span>
         </div>
+        <div class="sliders blend-row">
+          <label class="blend"><span class="k">Blend</span><select id="pattern-blend" aria-label="Blend"></select><span class="chev" aria-hidden="true">›</span></label>
+          <span id="pattern-weight"></span>
+        </div>
         <div class="persp-wrap">
           <button id="persp" class="persp" type="button" aria-expanded="false" aria-controls="persp-pop">
             <span class="k">Perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
@@ -637,9 +651,14 @@
   let firmwareVersion = "";
   let kind = "photo";  // background: photo, solid, linear or radial
   let center = [50, 50], angle = 180;
-  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, rotation: 0, tilt: 0, fade: 35, mirror: false};
-  // Perspective goes in a theme only when it is used, so flat themes stay as they were.
-  const perspective = () => pattern.tilt ? {tilt: pattern.tilt, fade: pattern.fade, mirror: pattern.mirror} : {};
+  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, rotation: 0, tilt: 0, fade: 35, mirror: false,
+                   weight: 1, blend: "normal"};
+  // Newer settings go in a theme only when they are used, so older themes stay as they were.
+  const perspective = () => ({
+    ...pattern.tilt ? {tilt: pattern.tilt, fade: pattern.fade, mirror: pattern.mirror} : {},
+    ...pattern.weight !== 1 ? {weight: pattern.weight} : {},
+    ...pattern.blend !== "normal" ? {blend: pattern.blend} : {},
+  });
   // Where a picture sits on the 320 x 240 screen: its size in screen pixels, its center in percent.
   const PRESETS = ["fit", "fill", "stretch", "custom"];
   const placement = () => ({width: 320, height: 240, x: 50, y: 50, opacity: 100, repeat: false, lock: true, preset: "fit"});
@@ -749,8 +768,9 @@
   const tiles = new Map();
   // Rings or a spiral around the center of a width x height picture, `size` pixels apart; the
   // spiral turns clockwise by `rotation` degrees (field_alpha in tc22_editor.py).
-  function patternField(name, size, color, rotation, width = 320, height = 240) {
-    const key = `field:${name}:${size}:${color}:${rotation}:${width}`;
+  const ringAlpha = (distance, weight) => Math.max(0, 1 - Math.max(0, distance - (weight - 1) / 2));  // ring_alpha
+  function patternField(name, size, color, rotation, width = 320, height = 240, weight = 1) {
+    const key = `field:${name}:${size}:${color}:${rotation}:${width}:${weight}`;
     if (tiles.has(key)) return tiles.get(key);
     const canvas = Object.assign(document.createElement("canvas"), {width, height});
     const context = canvas.getContext("2d");
@@ -763,7 +783,7 @@
         if (name === "spiral") rings -= (Math.atan2(dy, dx) - turn) / (2 * Math.PI);
         const i = (y * width + x) * 4;
         pixels.data[i] = r; pixels.data[i + 1] = g; pixels.data[i + 2] = b;
-        pixels.data[i + 3] = Math.round(255 * Math.max(0, 1 - Math.abs(rings - Math.round(rings)) * size));
+        pixels.data[i + 3] = Math.round(255 * ringAlpha(Math.abs(rings - Math.round(rings)) * size, weight));
       }
     }
     context.putImageData(pixels, 0, 0);
@@ -775,12 +795,12 @@
   // The pattern laid on a floor and seen by a camera tilted `tilt` degrees up from looking straight
   // down (floor_alpha in tc22_editor.py: keep the two in step).
   const FOCAL = 120, floors = new Map();
-  function patternFloor(name, size, color, rotation, tilt, fade, mirror) {
-    const key = [name, size, color, rotation, tilt, fade, mirror].join(":");
+  function patternFloor(name, size, color, rotation, tilt, fade, mirror, weight = 1) {
+    const key = [name, size, color, rotation, tilt, fade, mirror, weight].join(":");
     if (floors.has(key)) return floors.get(key);
     const width = 320, height = 240, field = FIELD_PATTERNS.includes(name);
-    const tile = field ? null : tileAlpha(name, size);
-    const mean = field ? Math.min(1, 1 / size) : tile.values.reduce((a, b) => a + b, 0) / (255 * tile.values.length);
+    const tile = field ? null : tileAlpha(name, size, weight);
+    const mean = field ? Math.min(1, weight / size) : tile.values.reduce((a, b) => a + b, 0) / (255 * tile.values.length);
     const t = tilt * Math.PI / 180, turn = rotation * Math.PI / 180;
     const cosT = Math.cos(t), sinT = Math.sin(t), cosR = Math.cos(turn), sinR = Math.sin(turn);
     const horizon = -FOCAL * cosT / sinT, span = height / 2 - horizon;
@@ -799,7 +819,7 @@
       if (field) {
         let rings = Math.hypot(x, y) / size;
         if (name === "spiral") rings -= Math.atan2(y, x) / (2 * Math.PI);
-        return Math.max(0, 1 - Math.abs(rings - Math.round(rings)) * size);
+        return ringAlpha(Math.abs(rings - Math.round(rings)) * size, weight);
       }
       const mod = (a, n) => ((a % n) + n) % n;
       return tile.values[mod(Math.floor(y + height / 2), tile.height) * tile.width + mod(Math.floor(x + width / 2), tile.width)] / 255;
@@ -837,33 +857,34 @@
     return floor;
   }
 
-  function tileAlpha(name, size) {
+  function tileAlpha(name, size, weight = 1) {
     let width = size, height = size, alpha;
-    if (name === "grid") alpha = (x, y) => x === 0 || y === 0;
-    else if (name === "dots") alpha = (x, y) => Math.min(1, Math.max(0, 1.7 - Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2)));
-    else if (name === "diagonal") alpha = (x, y) => (x + y) % size === 0;
+    if (name === "grid") alpha = (x, y) => x < weight || y < weight;
+    else if (name === "dots") alpha = (x, y) => Math.min(1, Math.max(0, 0.7 + weight - Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2)));
+    else if (name === "diagonal") alpha = (x, y) => (x + y) % size < weight;
     else if (name === "checker") alpha = (x, y) => (2 * x < size) !== (2 * y < size);
     else if (name === "crosshatch") {
-      alpha = (x, y) => (x + y) % size === 0 || ((x - y) % size + size) % size === 0;
+      alpha = (x, y) => (x + y) % size < weight || ((x - y) % size + size) % size < weight;
     } else if (name === "waves") {
       width = 2 * size;
       const middle = (height - 1) / 2;
-      alpha = (x, y) => Math.max(0, 1 - Math.abs(y - middle - middle * Math.sin(2 * Math.PI * (x + 0.5) / width)));
+      alpha = (x, y) => Math.max(0, 1 - Math.max(0, Math.abs(y - middle - middle * Math.sin(2 * Math.PI * (x + 0.5) / width)) - (weight - 1) / 2));
     } else if (name === "plus") {
-      const middle = Math.floor(size / 2), arm = Math.max(1, Math.round(size / 6));
-      alpha = (x, y) => (x === middle && Math.abs(y - middle) <= arm) || (y === middle && Math.abs(x - middle) <= arm);
+      const middle = Math.floor(size / 2), arm = Math.max(1, Math.round(size / 6), weight);
+      const low = middle - Math.floor((weight - 1) / 2), bar = v => v >= low && v < low + weight;
+      alpha = (x, y) => (bar(x) && Math.abs(y - middle) <= arm) || (bar(y) && Math.abs(x - middle) <= arm);
     }
-    else { width = 1; alpha = (x, y) => y === 0; }  // lines
+    else { width = 1; alpha = (x, y) => y < weight; }  // lines
     const values = new Uint8Array(width * height);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) values[y * width + x] = Math.round(255 * Number(alpha(x, y)));
     }
     return {width, height, values};
   }
-  function patternTile(name, size, color) {
-    const key = `${name}:${size}:${color}`;
+  function patternTile(name, size, color, weight = 1) {
+    const key = `${name}:${size}:${color}:${weight}`;
     if (tiles.has(key)) return tiles.get(key);
-    const {width, height, values} = tileAlpha(name, size);
+    const {width, height, values} = tileAlpha(name, size, weight);
     const canvas = Object.assign(document.createElement("canvas"), {width, height});
     const context = canvas.getContext("2d");
     const pixels = context.createImageData(width, height);
@@ -913,10 +934,11 @@
     Object.assign(get("photo").style, photoLayerCss(scale));
     const pat = get("pattern"), over = get("overlay");
     const tile = upto !== "photo" && pattern.on && (pattern.tilt
-      ? patternFloor(pattern.kind, pattern.size, patternColor.value, pattern.rotation, pattern.tilt, pattern.fade / 100, pattern.mirror)
+      ? patternFloor(pattern.kind, pattern.size, patternColor.value, pattern.rotation, pattern.tilt, pattern.fade / 100, pattern.mirror,
+                     pattern.weight)
       : FIELD_PATTERNS.includes(pattern.kind)
-      ? patternField(pattern.kind, pattern.size, patternColor.value, pattern.rotation)
-      : patternTile(pattern.kind, pattern.size, patternColor.value));
+      ? patternField(pattern.kind, pattern.size, patternColor.value, pattern.rotation, 320, 240, pattern.weight)
+      : patternTile(pattern.kind, pattern.size, patternColor.value, pattern.weight));
     pat.hidden = !tile;
     if (tile) pat.dataset.want = tile.url;
     if (tile && pat.dataset.shown !== tile.url) {  // keep the old picture until this one is ready
@@ -929,6 +951,7 @@
       pat.style.backgroundImage = `url("${tile.url}")`;
       pat.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
       pat.style.opacity = pattern.opacity / 100;
+      pat.style.mixBlendMode = pattern.blend;  // blend() in tc22_editor.py: the same W3C formulas
       // Turned: a 400 px square around the screen's center, with a tile corner on the screen's
       // top left as at 0°, turned clockwise (pattern_overlay in tc22_editor.py does the same).
       const turned = pattern.rotation !== 0 && !tile.field;  // a field is drawn already turned
@@ -1914,6 +1937,16 @@
       get: () => pattern.rotation, set: value => { pattern.rotation = value; update(); }}),
   ];
 
+  const BLENDS = [["normal", "Normal"], ["screen", "Screen"], ["multiply", "Multiply"], ["overlay", "Overlay"],
+                  ["soft-light", "Soft light"], ["difference", "Difference"]];
+  BLENDS.forEach(([value, label]) => byId("pattern-blend").append(Object.assign(document.createElement("option"), {value, textContent: label})));
+  byId("pattern-blend").addEventListener("change", event => { pattern.blend = event.target.value; update(); });
+  patternFields.push(
+    numField(byId("pattern-weight"), {label: "Weight", unit: "px", min: 1, max: 16, speed: 0.15,
+      get: () => pattern.weight, set: value => { pattern.weight = value; update(); }}),
+    {refresh() { byId("pattern-blend").value = pattern.blend; }},
+  );
+
   // ---- Perspective: the pattern as a floor, seen by a tilted camera ----
   var perspFields = [  // var: showPattern() may run before this line does
     numField(byId("persp-tilt"), {label: "Tilt", unit: "°", min: 0, max: 85, speed: 0.5,
@@ -2553,6 +2586,8 @@
       pattern.tilt = inRange(p.tilt, 0, 85) ? Math.round(p.tilt) : 0;
       pattern.fade = inRange(p.fade, 0, 100) ? Math.round(p.fade) : 35;
       pattern.mirror = p.mirror === true;
+      pattern.weight = inRange(p.weight, 1, 16) ? Math.round(p.weight) : 1;
+      pattern.blend = BLENDS.some(([name]) => name === p.blend) ? p.blend : "normal";
       if (hexColor(p.color)) patternColor.value = p.color;
     }
     const o = saved.overlay;

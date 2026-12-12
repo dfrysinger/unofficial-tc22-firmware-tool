@@ -83,52 +83,60 @@ FIELD_PATTERNS = ("rings", "spiral")  # drawn across the whole screen around its
 PATTERN_SPAN = 400  # a square this wide covers the 320 x 240 screen turned to any angle
 
 
-def pattern_alpha(kind, size):
+def pattern_alpha(kind, size, weight=1):
     """One tile of a built-in pattern as (width, height, alpha bytes), in screen pixels. `size` is
-    the pattern's spacing: from one line, dot or square to the next.
+    the pattern's spacing: from one line, dot or square to the next; `weight` is how thick its
+    lines are (or how much bigger its dots), in pixels.
 
     The browser draws its live preview from the same definitions, so keep them in step
     with patternTile() in tc22_editor.html.
     """
     if kind == "grid":
-        return size, size, bytes(255 if x == 0 or y == 0 else 0 for y in range(size) for x in range(size))
+        return size, size, bytes(255 if x < weight or y < weight else 0 for y in range(size) for x in range(size))
     if kind == "dots":
         middle = size / 2
         return size, size, bytes(
-            round(255 * min(1, max(0, 1.7 - math.hypot(x + 0.5 - middle, y + 0.5 - middle))))
+            round(255 * min(1, max(0, 0.7 + weight - math.hypot(x + 0.5 - middle, y + 0.5 - middle))))
             for y in range(size) for x in range(size)
         )
     if kind == "diagonal":
         step = size
-        return step, step, bytes(255 if (x + y) % step == 0 else 0 for y in range(step) for x in range(step))
+        return step, step, bytes(255 if (x + y) % step < weight else 0 for y in range(step) for x in range(step))
     if kind == "checker":
         return size, size, bytes(255 if (2 * x < size) != (2 * y < size) else 0 for y in range(size) for x in range(size))
     if kind == "crosshatch":
         step = size
         return step, step, bytes(
-            255 if (x + y) % step == 0 or (x - y) % step == 0 else 0 for y in range(step) for x in range(step)
+            255 if (x + y) % step < weight or (x - y) % step < weight else 0 for y in range(step) for x in range(step)
         )
     if kind == "waves":
         width, height = 2 * size, size
         middle = (height - 1) / 2
         return width, height, bytes(
-            round(255 * max(0, 1 - abs(y - middle - middle * math.sin(2 * math.pi * (x + 0.5) / width))))
+            round(255 * max(0, 1 - max(0, abs(y - middle - middle * math.sin(2 * math.pi * (x + 0.5) / width)) - (weight - 1) / 2)))
             for y in range(height) for x in range(width)
         )
     if kind == "plus":
-        middle, arm = size // 2, max(1, round(size / 6))
+        middle, arm = size // 2, max(1, round(size / 6), weight)
+        low = middle - (weight - 1) // 2  # the bar's first row or column
+        bar = lambda v: low <= v < low + weight  # noqa: E731
         return size, size, bytes(
-            255 if (x == middle and abs(y - middle) <= arm) or (y == middle and abs(x - middle) <= arm) else 0
+            255 if (bar(x) and abs(y - middle) <= arm) or (bar(y) and abs(x - middle) <= arm) else 0
             for y in range(size) for x in range(size)
         )
-    return 1, size, bytes(255 if y == 0 else 0 for y in range(size))  # lines
+    return 1, size, bytes(255 if y < weight else 0 for y in range(size))  # lines
 
 
 FOCAL = 120  # the perspective camera's focal length: the horizon reaches the screen's top at 45°
 
 
 @functools.lru_cache(maxsize=8)
-def floor_alpha(kind, size, rotation, tilt, fade, mirror):
+def ring_alpha(distance, weight):
+    """A ring or spiral line's alpha at `distance` pixels from its middle."""
+    return max(0, 1 - max(0, distance - (weight - 1) / 2))
+
+
+def floor_alpha(kind, size, rotation, tilt, fade, mirror, weight=1):
     """The pattern laid on a floor and seen by a camera tilted `tilt` degrees up from looking
     straight down, as alpha bytes for the whole screen. `rotation` turns it on the floor, `fade`
     (0-1) is the part of the floor, measured from the horizon down, over which it fades in, and
@@ -138,9 +146,9 @@ def floor_alpha(kind, size, rotation, tilt, fade, mirror):
     width, height = SIZE
     field = kind in FIELD_PATTERNS
     if field:
-        mean = min(1, 1 / size)
+        mean = min(1, weight / size)
     else:
-        tile_w, tile_h, tile = pattern_alpha(kind, size)
+        tile_w, tile_h, tile = pattern_alpha(kind, size, weight)
         mean = sum(tile) / (255 * len(tile))
     t, turn = math.radians(tilt), math.radians(rotation)
     cos_t, sin_t, cos_r, sin_r = math.cos(t), math.sin(t), math.cos(turn), math.sin(turn)
@@ -164,7 +172,7 @@ def floor_alpha(kind, size, rotation, tilt, fade, mirror):
             rings = math.hypot(x, y) / size
             if kind == "spiral":
                 rings -= math.atan2(y, x) / (2 * math.pi)
-            return max(0, 1 - abs(rings - round(rings)) * size)
+            return ring_alpha(abs(rings - round(rings)) * size, weight)
         return tile[math.floor(y + height / 2) % tile_h * tile_w + math.floor(x + width / 2) % tile_w] / 255
 
     alpha = bytearray(width * height)
@@ -197,7 +205,7 @@ def floor_alpha(kind, size, rotation, tilt, fade, mirror):
     return bytes(alpha)
 
 
-def field_alpha(kind, size, rotation):
+def field_alpha(kind, size, rotation, weight=1):
     """Rings or a spiral around the screen's center, `size` pixels apart, as alpha bytes for the
     whole screen. The spiral turns clockwise by `rotation` degrees. Keep in step with patternField()
     in tc22_editor.html."""
@@ -209,7 +217,7 @@ def field_alpha(kind, size, rotation):
             rings = math.hypot(dx, dy) / size
             if kind == "spiral":
                 rings -= (math.atan2(dy, dx) - turn) / (2 * math.pi)
-            alpha.append(round(255 * max(0, 1 - abs(rings - round(rings)) * size)))
+            alpha.append(round(255 * ring_alpha(abs(rings - round(rings)) * size, weight)))
     return bytes(alpha)
 
 
@@ -238,6 +246,7 @@ def pattern_overlay(pattern):
     from PIL import Image
 
     rotation = number(pattern.get("rotation", 0), -180, 180, "pattern rotation")
+    weight = size_in(pattern.get("weight", 1), 1, 16, "pattern line weight")
     tilt = number(pattern.get("tilt", 0), 0, 85, "pattern tilt")
     fade = number(pattern.get("fade", 35), 0, 100, "pattern fade")
     mirror = pattern.get("mirror", False)
@@ -245,13 +254,13 @@ def pattern_overlay(pattern):
         raise ValueError("pattern mirror must be true or false")
     if tilt:
         layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
-        layer.putalpha(Image.frombytes("L", SIZE, floor_alpha(pattern["kind"], size, rotation, tilt, fade / 100, mirror)))
+        layer.putalpha(Image.frombytes("L", SIZE, floor_alpha(pattern["kind"], size, rotation, tilt, fade / 100, mirror, weight)))
         return faded(layer, opacity)
     if pattern["kind"] in FIELD_PATTERNS:
         layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
-        layer.putalpha(Image.frombytes("L", SIZE, field_alpha(pattern["kind"], size, rotation)))
+        layer.putalpha(Image.frombytes("L", SIZE, field_alpha(pattern["kind"], size, rotation, weight)))
         return faded(layer, opacity)
-    width, height, alpha = pattern_alpha(pattern["kind"], size)
+    width, height, alpha = pattern_alpha(pattern["kind"], size, weight)
     tile = Image.new("RGBA", (width, height), "#" + color.removeprefix("#"))
     tile.putalpha(Image.frombytes("L", (width, height), alpha))
     if not rotation:
@@ -333,16 +342,47 @@ def picture_overlay(overlay):
     return placed_picture(open_picture(data, "overlay picture"), overlay, "overlay picture")
 
 
+BLENDS = ("normal", "screen", "multiply", "overlay", "soft-light", "difference")
+
+
+def blend(mode, below, above):
+    """One channel (0-255) of `above` blended onto `below`, by the W3C compositing formulas that
+    CSS mix-blend-mode uses for the browser's preview."""
+    b, s = below / 255, above / 255
+    if mode == "screen":
+        out = b + s - b * s
+    elif mode == "multiply":
+        out = b * s
+    elif mode == "overlay":
+        out = s * 2 * b if b <= 0.5 else 1 - (1 - s) * (1 - (2 * b - 1))
+    elif mode == "soft-light":
+        if s <= 0.5:
+            out = b - (1 - 2 * s) * b * (1 - b)
+        else:
+            d = ((16 * b - 12) * b + 4) * b if b <= 0.25 else math.sqrt(b)
+            out = b + (2 * s - 1) * (d - b)
+    elif mode == "difference":
+        out = abs(b - s)
+    else:
+        out = s
+    return out * 255
+
+
 def overlays(edits):
-    """The pattern with the overlay picture on top, as one layer, or None."""
-    layers = [layer for layer in (pattern_overlay(edits.get("pattern")), picture_overlay(edits.get("overlay")))
-              if layer is not None]
-    if not layers:
-        return None
-    combined = layers[0]
-    for layer in layers[1:]:
-        combined.alpha_composite(layer)
-    return combined
+    """The layers drawn over the background, bottom first, as (RGBA layer, blend mode, color)
+    where the layer is one color, else None: the pattern, then the overlay picture. Or None."""
+    layers = []
+    pattern = edits.get("pattern")
+    layer = pattern_overlay(pattern)
+    if layer is not None:
+        mode = pattern.get("blend", "normal")
+        if mode not in BLENDS:
+            raise ValueError("unknown pattern blend")
+        layers.append((layer, mode, tuple(bytes.fromhex(pattern.get("color", "#ffffff").removeprefix("#")))))
+    picture = picture_overlay(edits.get("overlay"))
+    if picture is not None:
+        layers.append((picture, "normal", None))
+    return layers or None
 
 
 def on_black(image, placement):
@@ -355,10 +395,18 @@ def on_black(image, placement):
 
 
 def with_overlay(image, overlay):
-    """Encode an RGB image as theme pixels, with the pattern drawn over it."""
-    if overlay is not None:
-        image = image.convert("RGBA")
-        image.alpha_composite(overlay)
+    """Encode an RGB image as theme pixels, with the pattern and overlay picture drawn over it."""
+    from PIL import Image
+
+    for layer, mode, color in overlay or ():
+        if mode == "normal":
+            image = image.convert("RGBA")
+            image.alpha_composite(layer)
+            continue
+        # One color blended onto every value of each channel: a lookup table per channel.
+        image = image.convert("RGB")
+        table = [round(blend(mode, below, above)) for above in color for below in range(256)]
+        image = Image.composite(image.point(table), image, layer.getchannel("A"))
     return encode_pixels(image)
 
 
@@ -398,7 +446,7 @@ def gradient_pixels(fill, overlay=None):
         else:
             rx, ry = far_x * math.sqrt(2), far_y * math.sqrt(2)
     # Blend the pattern in before dithering, so the overlay doesn't band either.
-    over = list(overlay.getdata()) if overlay is not None else None
+    over = [(list(layer.getdata()), mode) for layer, mode, _ in overlay or ()]
     out = bytearray()
     for y in range(height):
         py = y + 0.5 - cy
@@ -409,10 +457,12 @@ def gradient_pixels(fill, overlay=None):
             else:
                 t = math.hypot(px / rx, py / ry)
             color = stop_color(stops, t)
-            if over is not None:
-                *top, alpha = over[y * width + x]
+            for data, mode in over:
+                *top, alpha = data[y * width + x]
                 if alpha:
                     mix = alpha / 255
+                    if mode != "normal":
+                        top = [blend(mode, a, b) for a, b in zip(color, top)]
                     color = tuple(a + (b - a) * mix for a, b in zip(color, top))
             threshold = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16
             channels = [
