@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import math
 import os
 import struct
 import subprocess
@@ -988,6 +989,30 @@ class PatternTests(unittest.TestCase):
                     layer = editor.pattern_overlay({"kind": kind, "opacity": 100, "size": 16, "rotation": rotation})
                     self.assertEqual(layer.size, (320, 240))
                     self.assertGreater(sum(layer.getchannel("A").histogram()[128:]), 300)  # something is drawn
+
+    def test_tilted_floor_recedes_to_a_horizon(self):
+        flat = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16})
+        self.assertEqual(flat.tobytes(), editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 0, "mirror": True}).tobytes())
+        floor = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 75}).getchannel("A")
+        horizon = 120 - round(editor.FOCAL / math.tan(math.radians(75)))  # row 88
+        sky = floor.crop((0, 0, 320, horizon - 1)).getextrema()
+        ground = floor.crop((0, 200, 320, 240)).getextrema()
+        self.assertEqual(sky, (0, 0))  # nothing above the horizon
+        self.assertEqual(ground[1], 255)  # crisp lines up close
+        mirrored = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 75, "mirror": True}).getchannel("A")
+        self.assertEqual(mirrored.getpixel((100, 2 * horizon - 230)), mirrored.getpixel((100, 229)))  # sky mirrors the floor
+        self.assertGreater(mirrored.crop((0, 0, 320, 40)).getextrema()[1], 100)
+
+    def test_fade_dims_the_floor_toward_the_horizon(self):
+        def near_horizon(fade):
+            alpha = editor.pattern_overlay({"kind": "checker", "opacity": 100, "size": 8, "tilt": 70, "fade": fade}).getchannel("A")
+            return sum(alpha.crop((0, 85, 320, 95)).getdata())
+        self.assertLess(near_horizon(100), near_horizon(0) / 2)
+
+    def test_bad_perspective_is_refused(self):
+        for bad in ({"tilt": 86}, {"tilt": -1}, {"fade": 101}, {"mirror": "yes"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                editor.pattern_overlay({"kind": "grid", "opacity": 50, "size": 16, "tilt": 40, **bad})
 
     def test_size_is_the_spacing_down_to_two_pixels(self):
         for kind in ("lines", "diagonal", "grid"):

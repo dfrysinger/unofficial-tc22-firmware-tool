@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import functools
 import io
 import json
 import math
@@ -123,6 +124,79 @@ def pattern_alpha(kind, size):
     return 1, size, bytes(255 if y == 0 else 0 for y in range(size))  # lines
 
 
+FOCAL = 120  # the perspective camera's focal length: the horizon reaches the screen's top at 45°
+
+
+@functools.lru_cache(maxsize=8)
+def floor_alpha(kind, size, rotation, tilt, fade, mirror):
+    """The pattern laid on a floor and seen by a camera tilted `tilt` degrees up from looking
+    straight down, as alpha bytes for the whole screen. `rotation` turns it on the floor, `fade`
+    (0-1) is the part of the floor, measured from the horizon down, over which it fades in, and
+    `mirror` reflects the floor into the sky above the horizon. Where one screen pixel covers
+    more floor than the pattern can show, it takes the pattern's average instead of shimmering.
+    Keep in step with patternFloor() in tc22_editor.html."""
+    width, height = SIZE
+    field = kind in FIELD_PATTERNS
+    if field:
+        mean = min(1, 1 / size)
+    else:
+        tile_w, tile_h, tile = pattern_alpha(kind, size)
+        mean = sum(tile) / (255 * len(tile))
+    t, turn = math.radians(tilt), math.radians(rotation)
+    cos_t, sin_t, cos_r, sin_r = math.cos(t), math.sin(t), math.cos(turn), math.sin(turn)
+    horizon = -FOCAL * cos_t / sin_t  # rows are measured from the screen's middle
+    span = height / 2 - horizon
+
+    def ground(dy):  # a row's floor scale and its distance along the floor, or None in the sky
+        if dy <= horizon:
+            if not mirror:
+                return None
+            dy = 2 * horizon - dy
+        depth = FOCAL * cos_t + dy * sin_t
+        if depth <= 1e-6:
+            return None
+        scale = FOCAL / depth
+        return scale, scale * (dy * cos_t - FOCAL * sin_t)
+
+    def sample(u, v):
+        x, y = u * cos_r + v * sin_r, -u * sin_r + v * cos_r
+        if field:
+            rings = math.hypot(x, y) / size
+            if kind == "spiral":
+                rings -= math.atan2(y, x) / (2 * math.pi)
+            return max(0, 1 - abs(rings - round(rings)) * size)
+        return tile[math.floor(y + height / 2) % tile_h * tile_w + math.floor(x + width / 2) % tile_w] / 255
+
+    alpha = bytearray(width * height)
+    for row in range(height):
+        dy = row + 0.5 - height / 2
+        middle = ground(dy)
+        if middle is None:
+            continue
+        nearness = (abs(dy - horizon)) / span  # 0 at the horizon, 1 at the bottom
+        strength = 1 if fade <= 0 else min(1, nearness / fade)
+        strength = strength * strength * (3 - 2 * strength)
+        if strength <= 0:
+            continue
+        scale = middle[0]
+        across, down = min(3, max(1, math.ceil(scale))), min(3, max(1, math.ceil(scale * scale)))
+        spacing = max(scale / across, scale * scale / down)
+        blend = min(1, max(0, (spacing - 1) / max(1, size / 2 - 1)))
+        rows = [ground(dy + (j + 0.5) / down - 0.5) for j in range(down)]
+        offsets = [(i + 0.5) / across - width / 2 for i in range(across)]
+        for column in range(width):
+            total = 0
+            if blend < 1:
+                for got in rows:
+                    if got is not None:
+                        for offset in offsets:
+                            total += sample(got[0] * (column + offset), got[1])
+                total /= across * down
+            a = strength * ((1 - blend) * total + blend * mean)
+            alpha[row * width + column] = round(255 * a)
+    return bytes(alpha)
+
+
 def field_alpha(kind, size, rotation):
     """Rings or a spiral around the screen's center, `size` pixels apart, as alpha bytes for the
     whole screen. The spiral turns clockwise by `rotation` degrees. Keep in step with patternField()
@@ -164,6 +238,15 @@ def pattern_overlay(pattern):
     from PIL import Image
 
     rotation = number(pattern.get("rotation", 0), -180, 180, "pattern rotation")
+    tilt = number(pattern.get("tilt", 0), 0, 85, "pattern tilt")
+    fade = number(pattern.get("fade", 35), 0, 100, "pattern fade")
+    mirror = pattern.get("mirror", False)
+    if not isinstance(mirror, bool):
+        raise ValueError("pattern mirror must be true or false")
+    if tilt:
+        layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
+        layer.putalpha(Image.frombytes("L", SIZE, floor_alpha(pattern["kind"], size, rotation, tilt, fade / 100, mirror)))
+        return faded(layer, opacity)
     if pattern["kind"] in FIELD_PATTERNS:
         layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
         layer.putalpha(Image.frombytes("L", SIZE, field_alpha(pattern["kind"], size, rotation)))
