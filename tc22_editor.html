@@ -119,7 +119,7 @@
   .busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 55%);
           opacity: 0; pointer-events: none; transition: opacity 120ms; }
   .screen.loading .busy { opacity: 1; }
-  .dock { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 12px 14px;
+  .dock { flex: none; display: grid; grid-template-columns: repeat(var(--screens, 6), minmax(0, 1fr)); gap: 12px; padding: 12px 14px;
           border: 1px solid #222b35; border-radius: 14px; background: #141a21; }
   .dock button { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; background: none; border: 0;
                  color: #93a1ae; font-size: 12px; cursor: pointer; }
@@ -132,6 +132,8 @@
   .dock button:focus-visible { outline: none; }
   .dock button:focus-visible .screen { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #11151a, 0 0 0 6px #eef3f8; }
   @media (max-width: 560px) { .dock { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  /* Fewer screens (builds before 1.28 have no Scalding) make bigger thumbnails across the same width,
+     and the station above gives up the height (fitStation). */
 
   /* Colors: a well that opens the picker, the name, and the hex value. */
   div.color { position: relative; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; margin: 4px 0; }
@@ -192,8 +194,11 @@
                background: #0b0f14 center / cover no-repeat; cursor: pointer; }
   .lib-apply:hover { border-color: #7d8d9d; }
   .lib-apply:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
-  .lib-apply.pending { background-image: linear-gradient(110deg, #10161d 30%, #1b2530 50%, #10161d 70%);
-                       background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+  .lib-apply { position: relative; overflow: hidden; }
+  .lib-apply.pending { filter: brightness(0.6); }
+  .lib-apply.pending::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+                              background: linear-gradient(110deg, #0000 30%, rgb(255 255 255 / 14%) 50%, #0000 70%) 0 0 / 200% 100%;
+                              animation: shimmer 1.2s linear infinite; }
   @keyframes shimmer { to { background-position: -200% 0; } }
   .lib-card.active .lib-apply { border-color: #9de8fa; box-shadow: 0 0 0 1px #9de8fa; }
   .lib-name { min-width: 0; overflow: hidden; color: #bfccd7; font-size: 12px; text-align: center;
@@ -300,7 +305,11 @@
   .persp-row .seg { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
   .persp-row .seg button { padding: 4px 0; font-size: 12px; }
   .persp-row .seg [aria-checked="true"] { background: #2a3442; color: #eef3f8; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
-  .persp-reset { display: block; margin-top: 8px; }
+  .persp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: #6f7d8a; font-size: 11px; }
+  .persp-foot button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .persp-foot button:hover, .persp-foot label:hover { color: #c9d4ea; }
+  .persp-foot label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .persp-foot input { width: 11px; height: 11px; margin: 0; accent-color: #6f7d8a; }
   .persp-drawer .link { padding: 0; border: 0; background: none; color: #9de8fa; font: inherit; font-size: 12px; cursor: pointer; }
   .persp-drawer .link:hover { text-decoration: underline; }
   .pattern-head h2 { margin: 0; }
@@ -578,7 +587,11 @@
               </div>
               <span id="persp-fade" title="Fades the pattern out toward the horizon"></span>
             </div>
-            <button id="persp-flat" class="link persp-reset" type="button">Reset to flat and straight</button>
+            <div class="persp-foot">
+              <button id="persp-flat" type="button">Reset to flat</button>
+              <label title="Drag up to tilt up, like a camera, instead of moving the floor with the pointer">
+                <input type="checkbox" id="persp-invert"> Invert vertical drag</label>
+            </div>
           </div>
         </div>
       </div>
@@ -1111,6 +1124,7 @@
 
   function buildTabs(names) {
     stateNames = names;
+    byId("states").style.setProperty("--screens", names.length);
     names.forEach((name, index) => {
       const tab = Object.assign(document.createElement("button"), {type: "button"});
       tab.setAttribute("role", "tab");
@@ -1981,12 +1995,18 @@
     if (event.button !== 0) return;
     perspPad.focus({preventScroll: true});
     const start = {x: event.clientX, y: event.clientY, tilt: pattern.tilt, rotation: pattern.rotation};
-    const up = pattern.surface === "ceiling" ? -1 : 1;  // the ceiling is the floor flipped: so is the drag
-    drag(event, e => setView(start.tilt - up * (e.clientY - start.y) / 2, start.rotation + (e.clientX - start.x) / 2));
+    drag(event, e => setView(start.tilt + tiltPerDown() * (e.clientY - start.y) / 2, start.rotation + (e.clientX - start.x) / 2));
   });
+  // How the tilt follows the pointer going down. By default the floor moves with the pointer, as when
+  // dragging a map: down brings the horizon down with it. Inverted, it is a camera: down looks down.
+  // The ceiling is the floor flipped, so its drag flips too.
+  let invertDrag = false;
+  const tiltPerDown = () => (invertDrag ? -1 : 1) * (pattern.surface === "ceiling" ? -1 : 1);
+  byId("persp-invert").addEventListener("change", () => { invertDrag = byId("persp-invert").checked; saveState(); });
   perspPad.addEventListener("keydown", event => {
     const step = event.shiftKey ? 10 : 1;
-    const moves = {ArrowUp: [step, 0], ArrowDown: [-step, 0], ArrowLeft: [0, -step], ArrowRight: [0, step]}[event.key];
+    const down = tiltPerDown() * step;  // the arrow keys move like the drag
+    const moves = {ArrowUp: [-down, 0], ArrowDown: [down, 0], ArrowLeft: [0, -step], ArrowRight: [0, step]}[event.key];
     if (!moves) return;
     event.preventDefault();
     setView(pattern.tilt + moves[0], pattern.rotation + moves[1]);
@@ -2118,6 +2138,7 @@
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
       perspectiveOpen: !byId("persp-pop").hidden,
+      invertDrag,
       panelScroll: Math.round(document.querySelector("aside").scrollTop),
       scrollY: Math.round(window.scrollY),
     };
@@ -3126,6 +3147,7 @@
         openPicker(selectedStop, false);
       }
       openPerspective(saved?.perspectiveOpen === true, false);
+      invertDrag = byId("persp-invert").checked = saved?.invertDrag === true;
       requestAnimationFrame(() => {
         fitStation();
         document.querySelector("aside").scrollTop = inRange(saved?.panelScroll, 0, 1e6) ? saved.panelScroll : 0;

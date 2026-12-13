@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from tc22_preview import (
-    STATES, available_states, load_package, locate, png_data, render, supported_package,
+    STATES, available_states, find_iron, load_package, locate, png_data, render, supported_package,
 )
 from tc22_theme import (
     COLORS, COLOR_OFFSET, IMAGE_END, IMAGE_OFFSET, SIZE, encode_pixels, make_gbn,
@@ -645,29 +645,41 @@ def cache_dir():
     return root / "tc22-firmware-tool"
 
 
-def cached_states(base, layout):
-    """Which screens a build draws. Emulating every screen takes seconds and the
-    answer never changes for a given file, so it is remembered by SHA-256."""
+def remembered(name, base, valid, work):
+    """Facts about a build found by emulation take seconds and never change for a given file,
+    so they are remembered by its SHA-256 in the cache file `name`."""
     import hashlib
 
-    path = cache_dir() / "screens.json"
+    path = cache_dir() / name
     key = hashlib.sha256(base).hexdigest()
     try:
         known = json.loads(path.read_text())
     except (OSError, ValueError):
         known = {}
-    states = known.get(key)
-    if isinstance(states, list) and states and all(type(s) is int and 0 <= s < len(STATES) for s in states):
-        return states
-    print("Checking which screens this firmware draws…", flush=True)
-    states = available_states(base, layout)
-    known[key] = states
+    if key in known and valid(known[key]):
+        return known[key]
+    known[key] = answer = work()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(known))
     except OSError:
         pass  # only a speed-up
-    return states
+    return answer
+
+
+def cached_states(base, layout):
+    """Which screens a build draws."""
+    def work():
+        print("Checking which screens this firmware draws…", flush=True)
+        return available_states(base, layout)
+    return remembered("screens.json", base,
+                      lambda s: isinstance(s, list) and s and all(type(n) is int and 0 <= n < len(STATES) for n in s), work)
+
+
+def cached_iron(base, layout):
+    """Where the build keeps the iron type (None if it couldn't be found)."""
+    return remembered("irons.json", base, lambda a: a is None or (type(a) is int and 0x20000000 <= a < 0x20020000),
+                      lambda: find_iron(base, layout))
 
 
 class Firmware:
@@ -677,6 +689,7 @@ class Firmware:
         self.base, self.version, self.name = base, version, name
         self.layout = locate(base)  # theme edits never move code, so one layout serves every preview
         self.states = cached_states(base, self.layout)
+        self.iron = cached_iron(base, self.layout)  # shown as a C245, the usual handle
 
     def settings(self):
         return {
@@ -1024,10 +1037,10 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                     self.reply(200, "application/json", json.dumps({"started": True}).encode())
                 else:
                     with render_lock:
-                        frame = render(payload, state, 300, 320, loaded.layout)
+                        frame = render(payload, state, 300, 320, loaded.layout, iron=loaded.iron)
                         if matte:  # the same screen on white too, to tell the text and icons from the background
                             edits["backgroundFill"] = {"kind": "solid", "color": "#ffffff"}
-                            on_white = render(apply_edits(loaded.base, edits)[0], state, 300, 320, loaded.layout)
+                            on_white = render(apply_edits(loaded.base, edits)[0], state, 300, 320, loaded.layout, iron=loaded.iron)
                     if matte:
                         png = matte_png(frame, on_white)
                     else:

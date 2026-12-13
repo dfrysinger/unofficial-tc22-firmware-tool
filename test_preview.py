@@ -69,3 +69,31 @@ class LocateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IronTests(unittest.TestCase):
+    """find_iron takes only the candidate that changes the iron's name and handle, nothing else."""
+
+    def run_with(self, effects):
+        from unittest.mock import patch
+        width, height = preview.SIZE
+        blank = bytes(width * height * 2)
+
+        def fake_render(firmware, state, temperature, target, layout=None, *, iron=None, **_):
+            frame = bytearray(blank)
+            for x, y in effects.get(iron, ()):
+                frame[(y * width + x) * 2] = 0xFF
+            return bytes(frame)
+
+        layout = preview.Layout(draw=0, window=0, display=0x20001840, fault=0, power=0, buzzer=0, language=None)
+        with patch.object(preview, "render", fake_render):
+            return preview.find_iron(b"", layout)
+
+    def test_takes_the_byte_that_changes_the_iron_corner_only(self):
+        self.assertEqual(self.run_with({0x20001840 - 0x64: [(300, 10), (300, 200)]}), 0x20001840 - 0x64)
+
+    def test_refuses_a_byte_that_changes_anything_else(self):
+        self.assertIsNone(self.run_with({0x20001840 - 0x60: [(300, 10), (100, 200)]}))
+
+    def test_refuses_a_byte_that_changes_nothing_in_the_corner(self):
+        self.assertIsNone(self.run_with({0x20001840 - 0x60: [(300, 200)]}))

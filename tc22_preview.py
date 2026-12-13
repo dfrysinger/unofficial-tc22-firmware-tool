@@ -22,6 +22,9 @@ STATES = ("Work", "Sleep", "Shutdown", "Scalding", "No tool", "Error")
 # code the firmware reads from its fault byte. Codes seen: 1 no tool,
 # 2 voltage error, 4 over-current, 8 open circuit.
 FAULTS = {4: 1, 5: 4}
+# The iron the station reports, which picks the handle name and picture at the screen's right.
+IRONS = ("T12", "C245", "C210", "C470", "C115")
+IRON = IRONS.index("C245")  # the handle most stations ship with
 POWER = {0: 1000, 1: 50}  # sample heater power in tenths of a percent: Work 100%, Sleep 5%
 
 
@@ -226,6 +229,34 @@ def verify_layout(firmware, layout=None):
     return layout
 
 
+def find_iron(firmware, layout=None):
+    """Find the byte that says which iron is plugged in, or None.
+
+    Builds keep it just below the display block, at different distances. Each
+    candidate is tried by rendering: the right one changes only the iron's name
+    in the top-right corner and the handle drawn down the right edge. Nothing is
+    guessed: if no candidate behaves that way the screen keeps its default.
+    """
+    layout = layout or locate(firmware)
+    base = render(firmware, 0, 300, 320, layout)
+    width = SIZE[0]
+
+    def left(frame):  # everything left of the iron's name and handle
+        return b"".join(frame[y * width * 2:(y * width + 250) * 2] for y in range(SIZE[1]))
+
+    for distance in (0x60, 0x64):
+        address = layout.display - distance
+        try:
+            frame = render(firmware, 0, 300, 320, layout, iron=address)
+        except ValueError:
+            continue
+        corner = b"".join(frame[(y * width + 250) * 2:(y + 1) * width * 2] for y in range(26))
+        base_corner = b"".join(base[(y * width + 250) * 2:(y + 1) * width * 2] for y in range(26))
+        if corner != base_corner and left(frame) == left(base):
+            return address
+    return None
+
+
 def available_states(firmware, layout=None):
     """Return the indexes of STATES this build draws.
 
@@ -238,7 +269,9 @@ def available_states(firmware, layout=None):
             if state in FAULTS or render(firmware, state, 300, 320, layout) != unused]
 
 
-def render(firmware, state, temperature, target, layout=None, *, power=None, wattage=None, sound=True):
+def render(firmware, state, temperature, target, layout=None, *, power=None, wattage=None, sound=True, iron=None):
+    """Emulate the firmware drawing one screen. `iron` is the address of the iron-type byte
+    (from find_iron); without it the firmware shows its default, the T12."""
     layout = layout or locate(firmware)
     from unicorn import (
         UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc,
@@ -275,6 +308,8 @@ def render(firmware, state, temperature, target, layout=None, *, power=None, wat
     cpu.mem_write(layout.buzzer, b"\x01" if sound else b"\x00")
     if layout.language is not None:
         cpu.mem_write(layout.language, b"\x01")  # English
+    if iron is not None:
+        cpu.mem_write(iron, bytes([IRON]))
     if state in FAULTS:
         # Any non-zero fault code switches the renderer to its fault screen.
         cpu.mem_write(layout.fault, bytes([FAULTS[state]]))
