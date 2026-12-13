@@ -212,10 +212,15 @@
               box-shadow: 0 2px 6px rgb(0 0 0 / 45%); }
   .lib-save:hover { background: #c9f4ff; }
   .lib-save:focus-visible { outline: 2px solid #eef3f8; outline-offset: 2px; }
-  /* Armed, the whole picture becomes the confirm button. */
-  .lib-card.arming .lib-del { top: 0; right: 0; width: 96px; height: 72px; border-radius: 8px;
-                              background: rgb(160 38 28 / 88%); font-size: 13px; font-weight: 600; }
-  .lib-card.arming .lib-del:hover { background: rgb(190 45 33 / 95%); }
+  /* The card's ✕ asks first: "Delete?" appears where Save does. The ✕ again, Escape or a click
+     anywhere else puts it away. */
+  .lib-confirm { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); margin: 0; padding: 3px 12px;
+                 border: 0; border-radius: 11px; background: #d9483b; color: #fff; font: 600 11px system-ui; cursor: pointer;
+                 box-shadow: 0 2px 6px rgb(0 0 0 / 45%); }
+  .lib-confirm:hover { background: #ee5a4c; }
+  .lib-confirm:focus-visible { outline: 2px solid #eef3f8; outline-offset: 2px; }
+  .lib-card.arming .lib-apply { filter: brightness(0.55); }
+  .lib-card.arming .lib-save { display: none; }
   .library-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .library-head h2 { margin: 0; }
   .lib-actions { display: flex; gap: 2px; margin-right: -6px; }
@@ -256,22 +261,22 @@
   .picker .dot { width: 14px; height: 14px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
   .picker .ring { left: 50%; top: 50%; width: 120px; height: 120px; margin: -61px 0 0 -61px; border-radius: 50%;
                   border: 1px dashed rgb(255 255 255 / 35%); }
-  .picker .arm { left: 50%; top: 50%; width: 60px; height: 2px; margin-top: -1px; transform-origin: 0 50%;
+  .picker .arm { left: 50%; top: 50%; width: 51px;  /* to the handle's edge: 60 less its 9 px radius */ height: 2px; margin-top: -1px; transform-origin: 0 50%;
                  background: #fff; box-shadow: 0 0 0 0.5px #000; }
   .picker .readout { right: 8px; bottom: 6px; font-size: 11px; color: #eef3f8; text-shadow: 0 1px 2px #000; }
   .picker .readout.on { color: #9de8fa; }
   /* Pattern overlay. */
   .pattern-head { display: flex; align-items: center; justify-content: space-between; }
   .persp-wrap { position: relative; margin-top: 6px; }
-  .sliders.blend-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); margin-top: 6px; }
-  .blend { display: flex; align-items: center; height: 30px; min-width: 0; border: 1px solid #2a3442; border-radius: 6px; background: #0f1720; }
-  .blend:hover { border-color: #3a4757; }
-  .blend:focus-within { border-color: #9de8fa; }
-  .blend .k { flex: none; padding: 0 6px 0 9px; color: #93a1ae; font-size: 12px; }
-  .blend .chev { flex: none; margin-right: 10px; color: #6f7d8a; transform: rotate(90deg); pointer-events: none; }
-  .blend select { flex: 1; min-width: 0; height: 100%; padding: 0 6px 0 0; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
+
+  .blend-field { display: flex; align-items: center; height: 30px; min-width: 0; border: 1px solid #2a3442; border-radius: 6px; background: #0f1720; }
+  .blend-field:hover { border-color: #3a4757; }
+  .blend-field:focus-within { border-color: #9de8fa; }
+  .blend-field .k { flex: none; padding: 0 6px 0 9px; color: #93a1ae; font-size: 12px; }
+  .blend-field .chev { flex: none; margin-right: 10px; color: #6f7d8a; transform: rotate(90deg); pointer-events: none; }
+  .blend-field select { flex: 1; min-width: 0; height: 100%; padding: 0 6px 0 0; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
                   color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
-  .blend select option { background: #1b2530; }
+  .blend-field select option { background: #1b2530; }
   .persp { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 10px 0 9px; border: 1px solid #2a3442;
            border-radius: 6px; background: #0f1720; color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
   .persp:hover { border-color: #3a4757; }
@@ -288,10 +293,10 @@
   .persp-pad > .bg, .persp-pad > .photo, .persp-pad > .pattern, .persp-pad > .overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
   .persp-hint { position: absolute; left: 6px; bottom: 5px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / 55%);
                 color: #c9d4ea; font-size: 11px; pointer-events: none; }
-  .persp-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-  .persp-row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-  .persp-row .link { padding: 0; border: 0; background: none; color: #9de8fa; font: inherit; font-size: 12px; cursor: pointer; }
-  .persp-row .link:hover { text-decoration: underline; }
+  .persp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 8px; }
+  .persp-reset { display: block; margin-top: 8px; }
+  .persp-drawer .link { padding: 0; border: 0; background: none; color: #9de8fa; font: inherit; font-size: 12px; cursor: pointer; }
+  .persp-drawer .link:hover { text-decoration: underline; }
   .persp-mirror { display: flex; align-items: center; gap: 8px; color: #c9d4ea; font-size: 12px; }
   .pattern-head h2 { margin: 0; }
   .toggle { position: relative; flex: none; width: 38px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 11px;
@@ -314,8 +319,12 @@
   .patterns [aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px #9de8fa; }
   .patterns button:focus-visible { outline: none; }
   .patterns button:focus-visible .swatch { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #141a21, 0 0 0 6px #eef3f8; }
-  .sliders { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; }
-  .sliders div.color { display: block; margin: 0; }
+  /* The pattern's color, two rows tall and square, beside Opacity and Size over Blend and Weight. */
+  .sliders { display: grid; grid-template-columns: 66px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 30px 30px;
+             align-items: center; gap: 6px; }
+  .sliders div.color { display: block; margin: 0; grid-row: span 2; height: 66px; }
+  .sliders .swatch-big .color-field { width: 66px; height: 66px; }
+  .sliders.no-weight .blend-field { grid-column: span 2; }
   .photo-card .thumb.checker { background: repeating-conic-gradient(#2a3442 0 25%, #1b2530 0 50%) 0 0 / 12px 12px; }
 
   /* Number fields, as in Figma: drag sideways to scrub, click to type with a slider underneath. */
@@ -540,32 +549,29 @@
       <div id="pattern-options" hidden>
         <div class="patterns" id="patterns" role="group" aria-label="Pattern"></div>
         <div class="sliders">
-          <div class="color"><button id="pattern-color" type="button" class="color-field" aria-label="Pattern color" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
+          <div class="color swatch-big"><button id="pattern-color" type="button" class="color-field" aria-label="Pattern color" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
           <span id="pattern-opacity"></span>
           <span id="pattern-size"></span>
-          <span id="pattern-rotation"></span>
-        </div>
-        <div class="sliders blend-row">
-          <label class="blend"><span class="k">Blend</span><select id="pattern-blend" aria-label="Blend"></select><span class="chev" aria-hidden="true">›</span></label>
+          <label class="blend-field"><span class="k">Blend</span><select id="pattern-blend" aria-label="Blend"></select><span class="chev" aria-hidden="true">›</span></label>
           <span id="pattern-weight"></span>
         </div>
         <div class="persp-wrap">
           <button id="persp" class="persp" type="button" aria-expanded="false" aria-controls="persp-pop">
-            <span class="k">Perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
+            <span class="k">Angle &amp; perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
           </button>
-          <div id="persp-pop" class="persp-drawer" role="group" aria-label="Perspective" hidden>
+          <div id="persp-pop" class="persp-drawer" role="group" aria-label="Angle and perspective" hidden>
             <div id="persp-pad" class="persp-pad" tabindex="0" role="application"
-                 aria-label="Perspective: drag up and down to tilt, sideways to turn; or use the arrow keys">
+                 aria-label="Angle and perspective: drag up and down to tilt, sideways to turn; or use the arrow keys">
               <div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay" hidden></div>
               <span class="persp-hint">Drag ↕ to tilt, ↔ to turn</span>
             </div>
-            <div class="persp-fields"><span id="persp-tilt"></span><span id="persp-fade"></span></div>
             <div class="persp-row">
-              <button id="persp-flat" class="link" type="button">Make flat</button>
+              <span id="persp-fade"></span>
               <label class="persp-mirror"><span id="persp-mirror-label">Reflection</span>
                 <button class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="persp-mirror-label" id="persp-mirror"></button>
               </label>
             </div>
+            <button id="persp-flat" class="link persp-reset" type="button">Reset to flat and straight</button>
           </div>
         </div>
       </div>
@@ -772,7 +778,8 @@
 
   // The pattern laid on a floor and seen by a camera tilted `tilt` degrees up from looking straight
   // down (floor_alpha in tc22_editor.py: keep the two in step).
-  const FOCAL = 120, floors = new Map();
+  // Tilt runs past straight ahead (90°) to look up, which lowers the horizon to near the bottom.
+  const FOCAL = 120, MAX_TILT = 130, floors = new Map();
   function patternFloor(name, size, color, rotation, tilt, fade, mirror, weight = 1) {
     const key = [name, size, color, rotation, tilt, fade, mirror, weight].join(":");
     if (floors.has(key)) return floors.get(key);
@@ -846,7 +853,14 @@
     } else if (name === "waves") {
       width = 2 * size;
       const middle = (height - 1) / 2;
-      alpha = (x, y) => Math.max(0, 1 - Math.max(0, Math.abs(y - middle - middle * Math.sin(2 * Math.PI * (x + 0.5) / width)) - (weight - 1) / 2));
+      alpha = (x, y) => {
+        // Distance across the line, not straight down, so it is as thick on the slopes as on the
+        // crests; and to the nearest of this tile's wave or its neighbors', so thick waves aren't cut flat.
+        const phase = 2 * Math.PI * (x + 0.5) / width, slope = middle * 2 * Math.PI / width * Math.cos(phase);
+        const off = y - middle - middle * Math.sin(phase);
+        const across = Math.min(...[-height, 0, height].map(k => Math.abs(off - k))) / Math.hypot(1, slope);
+        return Math.max(0, 1 - Math.max(0, across - (weight - 1) / 2));
+      };
     } else if (name === "plus") {
       const middle = Math.floor(size / 2), arm = Math.max(1, Math.round(size / 6), weight);
       const low = middle - Math.floor((weight - 1) / 2), bar = v => v >= low && v < low + weight;
@@ -1870,6 +1884,7 @@
     button.lastChild.textContent = label;
     button.addEventListener("click", () => {
       pattern.kind = name;
+      if (name === "checker") pattern.weight = 1;  // no lines to thicken: don't keep a hidden weight
       showPattern();
       update();
     });
@@ -1895,6 +1910,9 @@
     byId("pattern-on").setAttribute("aria-checked", String(pattern.on));
     byId("pattern-options").hidden = !pattern.on;
     patternFields.forEach(field => field.refresh());
+    const weightless = pattern.kind === "checker";
+    byId("pattern-weight").hidden = weightless;
+    byId("pattern-weight").closest(".sliders").classList.toggle("no-weight", weightless);
     showPerspective();
     byId("patterns").querySelectorAll("button").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.kind === pattern.kind));
@@ -1911,8 +1929,6 @@
       get: () => pattern.opacity, set: value => { pattern.opacity = value; update(); }}),
     numField(byId("pattern-size"), {label: "Size", unit: "px", min: 2, max: 64, speed: 0.25,
       get: () => pattern.size, set: value => { pattern.size = value; update(); }}),
-    numField(byId("pattern-rotation"), {label: "Angle", unit: "°", min: -180, max: 180, speed: 0.5,
-      get: () => pattern.rotation, set: value => { pattern.rotation = value; update(); }}),
   ];
 
   const BLENDS = [["normal", "Normal"], ["screen", "Screen"], ["multiply", "Multiply"], ["overlay", "Overlay"],
@@ -1927,21 +1943,22 @@
 
   // ---- Perspective: the pattern as a floor, seen by a tilted camera ----
   var perspFields = [  // var: showPattern() may run before this line does
-    numField(byId("persp-tilt"), {label: "Tilt", unit: "°", min: 0, max: 85, speed: 0.5,
-      get: () => pattern.tilt, set: value => { pattern.tilt = value; update(); }}),
     numField(byId("persp-fade"), {label: "Fade", unit: "%", min: 0, max: 100, speed: 0.5,
       get: () => pattern.fade, set: value => { pattern.fade = value; update(); }}),
   ];
   const perspPad = byId("persp-pad"), perspPop = byId("persp-pop");
   function showPerspective() {
-    byId("persp-value").textContent = pattern.tilt ? `Tilted ${pattern.tilt}°${pattern.mirror ? ", reflected" : ""}` : "Flat";
+    const view = [pattern.tilt ? `Tilted ${pattern.tilt}°` : "Flat"];
+    if (pattern.rotation) view.push(`turned ${pattern.rotation}°`);
+    if (pattern.tilt && pattern.mirror) view.push("reflected");
+    byId("persp-value").textContent = view.join(", ");
     byId("persp-mirror").setAttribute("aria-checked", String(pattern.mirror));
     perspFields?.forEach(field => field.refresh());
     const pad = byId("persp-pad");
     if (!byId("persp-pop").hidden) paintLayers(pad, pad.clientWidth / 320, "pattern");
   }
   function setView(tilt, rotation) {
-    tilt = Math.min(85, Math.max(0, Math.round(tilt)));
+    tilt = Math.min(MAX_TILT, Math.max(0, Math.round(tilt)));
     rotation = ((Math.round(rotation) + 180) % 360 + 360) % 360 - 180;
     if (tilt === pattern.tilt && rotation === pattern.rotation) return;
     Object.assign(pattern, {tilt, rotation});
@@ -1982,7 +1999,7 @@
     setView(pattern.tilt + moves[0], pattern.rotation + moves[1]);
   });
   byId("persp-mirror").addEventListener("click", () => { pattern.mirror = !pattern.mirror; update(); });
-  byId("persp-flat").addEventListener("click", () => { pattern.tilt = 0; update(); });
+  byId("persp-flat").addEventListener("click", () => setView(0, 0));
 
   // ---- Overlay picture ----
   // Shrunk here to at most 320 screen pixels wide; PNG keeps a logo's transparency.
@@ -2363,6 +2380,8 @@
       card.querySelector(".lib-apply").setAttribute("aria-pressed", String(mine && !changed));
       // Changes to a theme of your own can be saved into it; a preset's go to a new theme (+ New).
       card.querySelector(".lib-save").hidden = !(mine && changed && !isPreset({id: card.dataset.id}));
+      const name = card.querySelector(".lib-name").textContent, remove = card.querySelector(".lib-del");
+      remove.title = remove.ariaLabel = mine && changed ? `Undo your changes to ${name}` : `Delete ${name}`;
     });
   }
 
@@ -2427,9 +2446,9 @@
     }, {once: true}));
   }
 
-  async function useTheme(item) {
+  async function useTheme(item, {ask = true} = {}) {
     if (!defaultTheme) return;
-    if (unsavedWork() && !(await askToKeep(item))) return;
+    if (ask && unsavedWork() && !(await askToKeep(item))) return;
     closePicker();
     const theme = item.theme || {};
     applySettings({...defaultTheme, ...theme, colors: {...defaultTheme.colors, ...theme.colors}});
@@ -2454,7 +2473,6 @@
     markActive();
   }
 
-  // The render request for a library theme, built like settings() is from the editor.
   // THE place a theme becomes a firmware request. The editor (settings), library thumbnails and
   // share images all use it, so a setting reaches all of them or none. The pattern goes through
   // whole: the server checks every field, and a new one can't be left behind here.
@@ -2512,15 +2530,19 @@
     }
   }
 
-  let armedCard = null, armTimer;
+  let armedCard = null;
   function disarm() {
-    clearTimeout(armTimer);
     if (!armedCard) return;
     armedCard.classList.remove("arming");
-    const button = armedCard.querySelector(".lib-del");
-    button.textContent = "✕";
+    armedCard.querySelector(".lib-confirm").hidden = true;
     armedCard = null;
   }
+  document.addEventListener("pointerdown", event => {
+    if (!armedCard) return;
+    const own = [".lib-del", ".lib-confirm"].some(part => armedCard.querySelector(part).contains(event.target));
+    if (!own) disarm();  // the ✕ itself toggles in its click handler
+  }, true);
+  document.addEventListener("keydown", event => { if (event.key === "Escape") disarm(); });
   byId("add-theme").addEventListener("click", async () => {
     if (!defaultTheme) return;
     const entry = newEntry(nextThemeName(), themeSettings(), currentPictures());
@@ -2543,8 +2565,9 @@
       card.dataset.id = item.id;
       card.setAttribute("role", "listitem");
       card.innerHTML = `<button type="button" class="lib-apply"></button><span class="lib-name"></span>`
-        + `<button type="button" class="lib-del">✕</button><button type="button" class="lib-save" hidden>Save</button>`;
-      const [apply, name, remove, save] = card.children;
+        + `<button type="button" class="lib-del">✕</button><button type="button" class="lib-save" hidden>Save</button>`
+        + `<button type="button" class="lib-confirm" hidden>Delete?</button>`;
+      const [apply, name, remove, save, confirm] = card.children;
       save.title = `Save your changes to “${item.name}”`;
       save.addEventListener("click", () => saveInto(item));
       apply.title = `Use “${item.name}”`;
@@ -2554,18 +2577,22 @@
       if (item.thumb?.version !== thumbKey(item)) apply.classList.add("pending");
       name.textContent = item.name;
       name.title = `${item.name}: double-click to rename`;
-      remove.title = remove.ariaLabel = `Delete ${item.name}`;
+
       apply.addEventListener("click", () => { disarm(); useTheme(item); });
       name.addEventListener("dblclick", () => rename(card, item));
+      confirm.title = `Delete “${item.name}” for good`;
+      // ✕ on the theme being changed throws the changes away (Revert); on any other it asks
+      // "Delete?", and pressed again puts the question away.
       remove.addEventListener("click", () => {
-        if (armedCard !== card) {  // first click asks, so a stray click can't lose a theme
-          disarm();
-          armedCard = card;
-          card.classList.add("arming");
-          remove.textContent = "Delete?";
-          armTimer = setTimeout(disarm, 3000);
-          return;
-        }
+        if (card.classList.contains("edited")) return void useTheme(item, {ask: false});
+        if (armedCard === card) return disarm();
+        disarm();
+        armedCard = card;
+        card.classList.add("arming");
+        confirm.hidden = false;
+        confirm.focus({preventScroll: true});
+      });
+      confirm.addEventListener("click", () => {
         disarm();
         library.items = library.items.filter(other => other !== item);
         if (activeTheme.id === item.id) activeTheme = {id: null, snapshot: null};
@@ -2719,7 +2746,7 @@
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
       if (inRange(p.size, 2, 64)) pattern.size = Math.round(p.size);
       pattern.rotation = inRange(p.rotation, -180, 180) ? Math.round(p.rotation) : 0;
-      pattern.tilt = inRange(p.tilt, 0, 85) ? Math.round(p.tilt) : 0;
+      pattern.tilt = inRange(p.tilt, 0, MAX_TILT) ? Math.round(p.tilt) : 0;
       pattern.fade = inRange(p.fade, 0, 100) ? Math.round(p.fade) : 35;
       pattern.mirror = p.mirror === true;
       pattern.weight = inRange(p.weight, 1, 16) ? Math.round(p.weight) : 1;

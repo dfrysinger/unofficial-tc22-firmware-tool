@@ -112,10 +112,18 @@ def pattern_alpha(kind, size, weight=1):
     if kind == "waves":
         width, height = 2 * size, size
         middle = (height - 1) / 2
-        return width, height, bytes(
-            round(255 * max(0, 1 - max(0, abs(y - middle - middle * math.sin(2 * math.pi * (x + 0.5) / width)) - (weight - 1) / 2)))
-            for y in range(height) for x in range(width)
-        )
+
+        def wave(x, y):
+            # Distance across the line, not straight down, so it is as thick on the slopes as on
+            # the crests; and to the nearest of this tile's wave or its neighbors', so thick waves
+            # aren't cut flat at the tile's edge.
+            phase = 2 * math.pi * (x + 0.5) / width
+            slope = middle * 2 * math.pi / width * math.cos(phase)
+            off = y - middle - middle * math.sin(phase)
+            across = min(abs(off - k) for k in (-height, 0, height)) / math.hypot(1, slope)
+            return max(0, 1 - max(0, across - (weight - 1) / 2))
+
+        return width, height, bytes(round(255 * wave(x, y)) for y in range(height) for x in range(width))
     if kind == "plus":
         middle, arm = size // 2, max(1, round(size / 6), weight)
         low = middle - (weight - 1) // 2  # the bar's first row or column
@@ -128,6 +136,7 @@ def pattern_alpha(kind, size, weight=1):
 
 
 FOCAL = 120  # the perspective camera's focal length: the horizon reaches the screen's top at 45°
+MAX_TILT = 130  # past 90° the camera looks up, and the horizon drops toward the screen's bottom
 
 
 @functools.lru_cache(maxsize=8)
@@ -247,7 +256,7 @@ def pattern_overlay(pattern):
 
     rotation = number(pattern.get("rotation", 0), -180, 180, "pattern rotation")
     weight = size_in(pattern.get("weight", 1), 1, 16, "pattern line weight")
-    tilt = number(pattern.get("tilt", 0), 0, 85, "pattern tilt")
+    tilt = number(pattern.get("tilt", 0), 0, MAX_TILT, "pattern tilt")
     fade = number(pattern.get("fade", 35), 0, 100, "pattern fade")
     mirror = pattern.get("mirror", False)
     if not isinstance(mirror, bool):

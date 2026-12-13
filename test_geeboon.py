@@ -1045,6 +1045,24 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(mirrored.getpixel((100, 2 * horizon - 230)), mirrored.getpixel((100, 229)))  # sky mirrors the floor
         self.assertGreater(mirrored.crop((0, 0, 320, 40)).getextrema()[1], 100)
 
+    def test_looking_up_puts_the_horizon_low(self):
+        # Looking up, the floor that shows is far away: a big checker keeps solid squares.
+        alpha = editor.pattern_overlay({"kind": "checker", "opacity": 100, "size": 64, "tilt": 120, "fade": 0}).getchannel("A")
+        horizon = 120 + round(editor.FOCAL / math.tan(math.radians(60)))  # row 189
+        self.assertEqual(alpha.crop((0, 0, 320, horizon - 2)).getextrema(), (0, 0))
+        self.assertGreater(alpha.crop((0, horizon + 20, 320, 240)).getextrema()[1], 200)
+
+    def test_thick_waves_keep_their_thickness(self):
+        # Each column crosses the wave once per tile; a stroke `weight` thick across the line
+        # covers weight * hypot(1, slope) of it, crests included (none cut flat at the tile edge).
+        weight = 8
+        width, height, tile = editor.pattern_alpha("waves", 16, weight)
+        middle = (height - 1) / 2
+        for x in range(width):
+            slope = middle * 2 * math.pi / width * math.cos(2 * math.pi * (x + 0.5) / width)
+            covered = sum(tile[y * width + x] for y in range(height)) / 255
+            self.assertAlmostEqual(covered, weight * math.hypot(1, slope), delta=1.2, msg=x)
+
     def test_fade_dims_the_floor_toward_the_horizon(self):
         def near_horizon(fade):
             alpha = editor.pattern_overlay({"kind": "checker", "opacity": 100, "size": 8, "tilt": 70, "fade": fade}).getchannel("A")
@@ -1052,7 +1070,7 @@ class PatternTests(unittest.TestCase):
         self.assertLess(near_horizon(100), near_horizon(0) / 2)
 
     def test_bad_perspective_is_refused(self):
-        for bad in ({"tilt": 86}, {"tilt": -1}, {"fade": 101}, {"mirror": "yes"}):
+        for bad in ({"tilt": 131}, {"tilt": -1}, {"fade": 101}, {"mirror": "yes"}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 editor.pattern_overlay({"kind": "grid", "opacity": 50, "size": 16, "tilt": 40, **bad})
 
