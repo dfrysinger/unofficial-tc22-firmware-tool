@@ -136,7 +136,10 @@ def pattern_alpha(kind, size, weight=1):
 
 
 FOCAL = 120  # the perspective camera's focal length: the horizon reaches the screen's top at 45°
-MAX_TILT = 130  # past 90° the camera looks up, and the horizon drops toward the screen's bottom
+# Past 90° the camera looks up and the horizon drops toward the screen's bottom. Without the
+# reflection, past MAX_TILT the floor would be gone below it; with it the camera can look on up
+# at the reflected floor overhead, to just short of straight up (which is the flat pattern again).
+MAX_TILT, MAX_TILT_REFLECTED = 133, 179
 
 
 @functools.lru_cache(maxsize=8)
@@ -162,7 +165,9 @@ def floor_alpha(kind, size, rotation, tilt, fade, mirror, weight=1):
     t, turn = math.radians(tilt), math.radians(rotation)
     cos_t, sin_t, cos_r, sin_r = math.cos(t), math.sin(t), math.cos(turn), math.sin(turn)
     horizon = -FOCAL * cos_t / sin_t  # rows are measured from the screen's middle
-    span = height / 2 - horizon
+    # The fade runs from the horizon to the farthest row that shows floor: the bottom, or with the
+    # reflection and the horizon low (looking up), the top.
+    span = max(height / 2 - horizon, horizon + height / 2) if mirror else height / 2 - horizon
 
     def ground(dy):  # a row's floor scale and its distance along the floor, or None in the sky
         if dy <= horizon:
@@ -256,11 +261,11 @@ def pattern_overlay(pattern):
 
     rotation = number(pattern.get("rotation", 0), -180, 180, "pattern rotation")
     weight = size_in(pattern.get("weight", 1), 1, 16, "pattern line weight")
-    tilt = number(pattern.get("tilt", 0), 0, MAX_TILT, "pattern tilt")
-    fade = number(pattern.get("fade", 35), 0, 100, "pattern fade")
     mirror = pattern.get("mirror", False)
     if not isinstance(mirror, bool):
         raise ValueError("pattern mirror must be true or false")
+    tilt = number(pattern.get("tilt", 0), 0, MAX_TILT_REFLECTED if mirror else MAX_TILT, "pattern tilt")
+    fade = number(pattern.get("fade", 35), 0, 100, "pattern fade")
     if tilt:
         layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
         layer.putalpha(Image.frombytes("L", SIZE, floor_alpha(pattern["kind"], size, rotation, tilt, fade / 100, mirror, weight)))

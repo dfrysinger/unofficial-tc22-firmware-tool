@@ -1052,6 +1052,14 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(alpha.crop((0, 0, 320, horizon - 2)).getextrema(), (0, 0))
         self.assertGreater(alpha.crop((0, horizon + 20, 320, 240)).getextrema()[1], 200)
 
+    def test_reflection_lets_the_camera_look_up_at_the_floor_overhead(self):
+        # Past the plain floor's limit only the reflection shows: it fills the screen, fading near
+        # the horizon below the screen instead of vanishing.
+        alpha = editor.pattern_overlay({"kind": "checker", "opacity": 100, "size": 32, "tilt": 160, "fade": 35,
+                                        "mirror": True}).getchannel("A")
+        self.assertEqual(alpha.crop((0, 0, 320, 40)).getextrema(), (0, 255))
+        self.assertEqual(editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 133}).getchannel("A").crop((0, 200, 320, 240)).getextrema()[1] > 0, True)
+
     def test_thick_waves_keep_their_thickness(self):
         # Each column crosses the wave once per tile; a stroke `weight` thick across the line
         # covers weight * hypot(1, slope) of it, crests included (none cut flat at the tile edge).
@@ -1070,7 +1078,7 @@ class PatternTests(unittest.TestCase):
         self.assertLess(near_horizon(100), near_horizon(0) / 2)
 
     def test_bad_perspective_is_refused(self):
-        for bad in ({"tilt": 131}, {"tilt": -1}, {"fade": 101}, {"mirror": "yes"}):
+        for bad in ({"tilt": 134}, {"tilt": 180, "mirror": True}, {"tilt": -1}, {"fade": 101}, {"mirror": "yes"}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 editor.pattern_overlay({"kind": "grid", "opacity": 50, "size": 16, "tilt": 40, **bad})
 

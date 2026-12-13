@@ -281,7 +281,8 @@
            border-radius: 6px; background: #0f1720; color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
   .persp:hover { border-color: #3a4757; }
   .persp[aria-expanded="true"] { border-color: #9de8fa; }
-  .persp .k { color: #93a1ae; font-size: 12px; }
+  .persp .k { color: #93a1ae; font-size: 12px; white-space: nowrap; }
+  #persp-value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .persp .chev { margin-left: auto; color: #6f7d8a; transform: rotate(90deg); }
   .persp .chev { transition: transform 0.15s; }
   .persp[aria-expanded="true"] .chev { transform: rotate(-90deg); }
@@ -557,7 +558,7 @@
         </div>
         <div class="persp-wrap">
           <button id="persp" class="persp" type="button" aria-expanded="false" aria-controls="persp-pop">
-            <span class="k">Angle &amp; perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
+            <span class="k">Perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
           </button>
           <div id="persp-pop" class="persp-drawer" role="group" aria-label="Angle and perspective" hidden>
             <div id="persp-pad" class="persp-pad" tabindex="0" role="application"
@@ -779,7 +780,8 @@
   // The pattern laid on a floor and seen by a camera tilted `tilt` degrees up from looking straight
   // down (floor_alpha in tc22_editor.py: keep the two in step).
   // Tilt runs past straight ahead (90°) to look up, which lowers the horizon to near the bottom.
-  const FOCAL = 120, MAX_TILT = 130, floors = new Map();
+  // Keep in step with MAX_TILT and MAX_TILT_REFLECTED in tc22_editor.py.
+  const FOCAL = 120, maxTilt = mirror => mirror ? 179 : 133, floors = new Map();
   function patternFloor(name, size, color, rotation, tilt, fade, mirror, weight = 1) {
     const key = [name, size, color, rotation, tilt, fade, mirror, weight].join(":");
     if (floors.has(key)) return floors.get(key);
@@ -788,7 +790,9 @@
     const mean = field ? Math.min(1, weight / size) : tile.values.reduce((a, b) => a + b, 0) / (255 * tile.values.length);
     const t = tilt * Math.PI / 180, turn = rotation * Math.PI / 180;
     const cosT = Math.cos(t), sinT = Math.sin(t), cosR = Math.cos(turn), sinR = Math.sin(turn);
-    const horizon = -FOCAL * cosT / sinT, span = height / 2 - horizon;
+    const horizon = -FOCAL * cosT / sinT;
+    // The fade runs from the horizon to the farthest row showing floor (see floor_alpha()).
+    const span = mirror ? Math.max(height / 2 - horizon, horizon + height / 2) : height / 2 - horizon;
     const ground = dy => {
       if (dy <= horizon) {
         if (!mirror) return null;
@@ -941,7 +945,12 @@
       });
     } else if (tile) {
       pat.style.backgroundImage = `url("${tile.url}")`;
-      pat.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
+      // A whole-screen picture (rings, spiral, a floor) fills the box exactly and never repeats: a box
+      // that isn't exactly 4:3 otherwise shows its first rows again along the bottom. Tiles repeat,
+      // scaled by the box's own width and height.
+      const scaleY = box.clientHeight / 240 || scale;
+      pat.style.backgroundSize = tile.field ? "100% 100%" : `${tile.width * scale}px ${tile.height * scaleY}px`;
+      pat.style.backgroundRepeat = tile.field ? "no-repeat" : "repeat";
       pat.style.opacity = pattern.opacity / 100;
       pat.style.mixBlendMode = pattern.blend;  // blend() in tc22_editor.py: the same W3C formulas
       // Turned: a 400 px square around the screen's center, with a tile corner on the screen's
@@ -1948,17 +1957,17 @@
   ];
   const perspPad = byId("persp-pad"), perspPop = byId("persp-pop");
   function showPerspective() {
-    const view = [pattern.tilt ? `Tilted ${pattern.tilt}°` : "Flat"];
-    if (pattern.rotation) view.push(`turned ${pattern.rotation}°`);
-    if (pattern.tilt && pattern.mirror) view.push("reflected");
-    byId("persp-value").textContent = view.join(", ");
+    const view = [pattern.tilt ? `Tilt ${pattern.tilt}°` : "Flat"];
+    if (pattern.rotation) view.push(`Turn ${pattern.rotation}°`);
+    if (pattern.tilt && pattern.mirror) view.push("Mirror");
+    byId("persp-value").textContent = byId("persp-value").title = view.join(" · ");
     byId("persp-mirror").setAttribute("aria-checked", String(pattern.mirror));
     perspFields?.forEach(field => field.refresh());
     const pad = byId("persp-pad");
     if (!byId("persp-pop").hidden) paintLayers(pad, pad.clientWidth / 320, "pattern");
   }
   function setView(tilt, rotation) {
-    tilt = Math.min(MAX_TILT, Math.max(0, Math.round(tilt)));
+    tilt = Math.min(maxTilt(pattern.mirror), Math.max(0, Math.round(tilt)));
     rotation = ((Math.round(rotation) + 180) % 360 + 360) % 360 - 180;
     if (tilt === pattern.tilt && rotation === pattern.rotation) return;
     Object.assign(pattern, {tilt, rotation});
@@ -1998,7 +2007,11 @@
     event.preventDefault();
     setView(pattern.tilt + moves[0], pattern.rotation + moves[1]);
   });
-  byId("persp-mirror").addEventListener("click", () => { pattern.mirror = !pattern.mirror; update(); });
+  byId("persp-mirror").addEventListener("click", () => {
+    pattern.mirror = !pattern.mirror;
+    pattern.tilt = Math.min(pattern.tilt, maxTilt(pattern.mirror));  // no floor left to see past it
+    update();
+  });
   byId("persp-flat").addEventListener("click", () => setView(0, 0));
 
   // ---- Overlay picture ----
@@ -2746,9 +2759,9 @@
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
       if (inRange(p.size, 2, 64)) pattern.size = Math.round(p.size);
       pattern.rotation = inRange(p.rotation, -180, 180) ? Math.round(p.rotation) : 0;
-      pattern.tilt = inRange(p.tilt, 0, MAX_TILT) ? Math.round(p.tilt) : 0;
-      pattern.fade = inRange(p.fade, 0, 100) ? Math.round(p.fade) : 35;
       pattern.mirror = p.mirror === true;
+      pattern.tilt = inRange(p.tilt, 0, maxTilt(pattern.mirror)) ? Math.round(p.tilt) : 0;
+      pattern.fade = inRange(p.fade, 0, 100) ? Math.round(p.fade) : 35;
       pattern.weight = inRange(p.weight, 1, 16) ? Math.round(p.weight) : 1;
       pattern.blend = BLENDS.some(([name]) => name === p.blend) ? p.blend : "normal";
       if (hexColor(p.color)) patternColor.value = p.color;
