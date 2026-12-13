@@ -142,7 +142,7 @@ def check_share_image(path):
 def check_folder(folder):
     """[(file name, problem)] for every file in the folder that doesn't belong."""
     problems = []
-    for path in sorted(folder.iterdir()):
+    for path in sorted(folder.iterdir(), key=lambda path: path.name):
         if path.name in ALLOWED_FILES:
             continue
         if not path.is_file() or path.is_symlink():

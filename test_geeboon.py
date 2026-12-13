@@ -836,7 +836,7 @@ class DropTests(unittest.TestCase):
         prepare.assert_called_once_with(package, directory)
 
     def test_browser_reports_preparation_without_claiming_delivery(self):
-        page = Path(editor.__file__).with_suffix(".html").read_text()
+        page = Path(editor.__file__).with_suffix(".html").read_text(encoding="utf-8")
         self.assertIn("Open transfer folders", page)
         self.assertIn("<strong>Folders opened.</strong>", page)
         self.assertIn("The editor did not copy anything to the station.", page)
