@@ -459,7 +459,26 @@
   .dialog dl { margin: 10px 0 0; }
   .dialog dt { font-weight: 600; color: #eef3f8; margin-top: 10px; }
   .dialog dt:first-child { margin-top: 0; }
-  #keep-dialog .dialog-actions .spacer { flex: 1; }
+  #keep-dialog .dialog-actions .spacer, #gallery-dialog .dialog-actions .spacer { flex: 1; }
+  /* Theme gallery: share images from the project's themes/ folder, in a grid. */
+  #gallery-dialog { width: min(780px, calc(100vw - 48px)); }
+  .gallery-note { color: #bfccd7; }
+  .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;
+                  max-height: min(62vh, 540px); overflow-y: auto; margin: 10px -4px 0; padding: 4px; }
+  .gallery-grid:empty { display: none; }
+  .gallery-card { display: grid; gap: 6px; width: 100%; padding: 0; margin: 0; border: 0; background: none;
+                  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .gallery-card:disabled { cursor: default; }
+  .gallery-card .shot { display: block; width: 100%; aspect-ratio: 6 / 5; border-radius: 8px; border: 1px solid #2a3442;
+                        background: #0c1014 center / cover no-repeat; }
+  .gallery-card:not(:disabled):hover .shot { border-color: #7d8d9d; }
+  .gallery-card:focus-visible { outline: none; }
+  .gallery-card:focus-visible .shot { outline: 2px solid #9de8fa; outline-offset: 2px; }
+  .gallery-card.pending .shot { animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { from { background-color: #0c1014; } to { background-color: #1a222c; } }
+  .gallery-card .name { font-weight: 600; color: #eef3f8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.quiet { text-decoration: none; display: inline-block; color: #9de8fa; }
+  a.quiet:hover { color: #eef3f8; }
   .dialog dd { margin: 2px 0 0; color: #bfccd7; }
   .dialog h2 { margin: 0 0 14px; font-size: 17px; letter-spacing: 0; text-transform: none; color: #eef3f8; }
 </style>
@@ -513,6 +532,7 @@
         <h2 id="library-heading">Themes</h2>
         <span class="lib-actions">
           <button id="add-theme" type="button" class="quiet" title="Keep the current theme as a new theme in your library">+ New</button>
+          <button id="browse-themes" type="button" class="quiet" title="Themes other people made, from the gallery on GitHub. The app goes online only when you open this.">Browse</button>
           <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file or a share image someone sent you. It's added to your library and used.">Import</button>
           <input id="theme-file" type="file" accept=".tc22theme,.png" hidden>
         </span>
@@ -670,6 +690,17 @@
     <button value="new" class="quiet" id="keep-new">Save as new</button>
     <button value="discard" class="secondary" id="keep-discard">Don't save</button>
     <button value="update" class="primary" id="keep-update"></button>
+  </form>
+</dialog>
+<dialog id="gallery-dialog" class="dialog" aria-labelledby="gallery-title">
+  <h2 id="gallery-title">Theme gallery</h2>
+  <p id="gallery-status" class="gallery-note" role="status"></p>
+  <div id="gallery-grid" class="gallery-grid" role="list" aria-labelledby="gallery-title"></div>
+  <form method="dialog" class="dialog-actions">
+    <a id="gallery-submit" class="quiet" href="https://github.com/dfrysinger/unofficial-tc22-firmware-tool/tree/main/themes#readme" target="_blank" rel="noopener" title="How to add your theme: make a Share image and send it to the gallery on GitHub">Submit yours</a>
+    <span class="spacer"></span>
+    <button id="gallery-retry" type="button" class="secondary" hidden>Try again</button>
+    <button class="primary">Close</button>
   </form>
 </dialog>
 <dialog id="send-result" class="dialog">
@@ -2814,6 +2845,101 @@
     });
     input.addEventListener("blur", () => finish(true));
   }
+
+  // ---- Theme gallery: share images in the project's themes/ folder on GitHub ----
+  // The app goes online only here, once Browse is opened: GitHub's list of that folder, then each
+  // picture. Picking one is the same as importing that share image (openTheme checks it), and
+  // check_themes.py holds pull requests to the same name and size limits.
+  const GALLERY_REPO = "dfrysinger/unofficial-tc22-firmware-tool";
+  const GALLERY_MAX = 4 * 1024 * 1024;
+  const GALLERY_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()'-]{0,79}\.png$/;
+  const gallery = {loaded: false, loading: false};
+  async function galleryFetch(url) {
+    let response;
+    try {
+      response = await fetch(url, {signal: AbortSignal.timeout(20000), cache: "no-store"});
+    } catch {
+      throw new Error("Couldn't reach the gallery on GitHub. Check your internet connection and try again.");
+    }
+    if (response.status === 403 || response.status === 429)
+      throw new Error("GitHub is limiting requests from this network right now. Try again in a little while.");
+    if (!response.ok) throw Object.assign(new Error(`GitHub answered ${response.status}. Try again in a little while.`), {status: response.status});
+    return response;
+  }
+  async function galleryNames() {
+    let list;
+    try {
+      list = await (await galleryFetch(`https://api.github.com/repos/${GALLERY_REPO}/contents/themes?ref=main`)).json();
+    } catch (error) {
+      if (error.status === 404) return [];  // no themes/ folder yet
+      throw error;
+    }
+    if (!Array.isArray(list)) throw new Error("GitHub's answer didn't make sense. Try again in a little while.");
+    return list.filter(f => f?.type === "file" && typeof f.name === "string" && GALLERY_NAME.test(f.name)
+      && f.size > 0 && f.size <= GALLERY_MAX).map(f => f.name).sort((a, b) => a.localeCompare(b));
+  }
+  async function galleryTheme(name) {
+    const response = await galleryFetch(`https://raw.githubusercontent.com/${GALLERY_REPO}/main/themes/${encodeURIComponent(name)}`);
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > GALLERY_MAX) throw new Error("too large");
+    const file = new File([bytes], name, {type: "image/png"});
+    const theme = await sharedTheme(file);
+    if (theme?.format !== THEME_FORMAT) throw new Error("no theme inside");
+    return {file, theme};
+  }
+  function galleryCard(name) {
+    const item = document.createElement("div");
+    item.setAttribute("role", "listitem");
+    item.innerHTML = `<button type="button" class="gallery-card pending" disabled><span class="shot"></span><span class="name"></span></button>`;
+    const button = item.firstChild;
+    button.lastChild.textContent = name.replace(/\.png$/i, "");
+    const fill = async () => {
+      try {
+        const {file, theme} = await galleryTheme(name);
+        const title = typeof theme.name === "string" && theme.name.trim() ? theme.name.trim().slice(0, 80) : button.lastChild.textContent;
+        button.firstChild.style.backgroundImage = `url("${URL.createObjectURL(file)}")`;
+        button.lastChild.textContent = title;
+        button.title = `Add “${title}” to your themes and use it`;
+        button.disabled = false;
+        button.addEventListener("click", () => { byId("gallery-dialog").close(); openTheme(file, theme); });
+        button.classList.remove("pending");
+      } catch {
+        item.remove();  // missing, or not a share image: leave it out
+        if (!byId("gallery-grid").children.length) byId("gallery-status").textContent = "The gallery couldn't be loaded. Try again in a little while.";
+      }
+    };
+    return {item, fill};
+  }
+  async function loadGallery() {
+    if (gallery.loading) return;
+    gallery.loading = true;
+    const note = byId("gallery-status"), grid = byId("gallery-grid"), retry = byId("gallery-retry");
+    retry.hidden = true;
+    grid.replaceChildren();
+    note.textContent = "Getting the gallery from GitHub…";
+    try {
+      const names = await galleryNames();
+      gallery.loaded = true;
+      note.textContent = names.length
+        ? "Themes other people made. Pick one to add it to your themes and use it."
+        : "There are no themes in the gallery yet. Make one, then use Submit yours to be the first.";
+      const cards = names.map(galleryCard);
+      grid.append(...cards.map(card => card.item));
+      let next = 0;
+      const worker = async () => { while (next < cards.length) await cards[next++].fill(); };
+      await Promise.all([worker(), worker(), worker()]);  // three pictures at a time
+    } catch (error) {
+      note.textContent = error.message;
+      retry.hidden = false;
+    } finally {
+      gallery.loading = false;
+    }
+  }
+  byId("browse-themes").addEventListener("click", () => {
+    byId("gallery-dialog").showModal();
+    if (!gallery.loaded) loadGallery();
+  });
+  byId("gallery-retry").addEventListener("click", loadGallery);
 
   // Opening a theme before any firmware is chosen: it is stored where the editor keeps its
   // own settings and the page reloads, so it goes through the same checks as a saved session.
