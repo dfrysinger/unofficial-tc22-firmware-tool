@@ -247,8 +247,55 @@ def faded(layer, opacity):
     return layer
 
 
+@functools.cache
+def linear_picture(start, end, angle):
+    """A screen-sized linear gradient from `start` to `end` (RGB tuples) at `angle` degrees, with
+    the same geometry as a linear background (gradient_pixels), undithered."""
+    from PIL import Image
+
+    width, height = SIZE
+    dx, dy = math.sin(math.radians(angle)), -math.cos(math.radians(angle))
+    span = abs(width * dx) + abs(height * dy)
+    stops = [(0.0, start), (1.0, end)]
+    data = bytearray()
+    for y in range(height):
+        py = y + 0.5 - height / 2
+        for x in range(width):
+            t = ((x + 0.5 - width / 2) * dx + py * dy) / span + 0.5
+            data += bytes(round(v) for v in stop_color(stops, t))
+    return Image.frombytes("RGB", SIZE, bytes(data))
+
+
+def pattern_gradient(pattern):
+    """The pattern's second color and angle, as (end RGB, angle), or None for one color."""
+    gradient = pattern.get("gradient")
+    if gradient is None:
+        return None
+    if not isinstance(gradient, dict) or set(gradient) - {"color", "angle"}:
+        raise ValueError("pattern gradient needs a color and an angle")
+    color = gradient.get("color")
+    if not isinstance(color, str) or not re.fullmatch(r"#?[0-9a-fA-F]{6}", color):
+        raise ValueError("pattern gradient color must be a hex color like #ffffff")
+    return bytes.fromhex(color.removeprefix("#")), number(gradient.get("angle", 180), 0, 360, "pattern gradient angle")
+
+
 def pattern_overlay(pattern):
-    """The pattern as a full-screen RGBA layer, its opacity already applied, or None."""
+    """The pattern as a full-screen RGBA layer, its opacity already applied, or None. With a
+    gradient, the layer's color runs from the pattern color to the gradient's, across the screen."""
+    layer = pattern_shape(pattern)
+    if layer is None:
+        return None
+    gradient = pattern_gradient(pattern)
+    if gradient is None:
+        return layer
+    start = bytes.fromhex(pattern.get("color", "#ffffff").removeprefix("#"))
+    colored = linear_picture(tuple(start), tuple(gradient[0]), gradient[1]).convert("RGBA")
+    colored.putalpha(layer.getchannel("A"))
+    return colored
+
+
+def pattern_shape(pattern):
+    """The pattern in its own color as a full-screen RGBA layer, its opacity already applied, or None."""
     if pattern is None:
         return None
     if not isinstance(pattern, dict) or pattern.get("kind") not in PATTERNS:
@@ -455,7 +502,8 @@ def overlays(edits):
         mode = pattern.get("blend", "normal")
         if mode not in BLENDS:
             raise ValueError("unknown pattern blend")
-        layers.append((layer, mode, tuple(bytes.fromhex(pattern.get("color", "#ffffff").removeprefix("#")))))
+        one = pattern_gradient(pattern) is None
+        layers.append((layer, mode, tuple(bytes.fromhex(pattern.get("color", "#ffffff").removeprefix("#"))) if one else None))
     picture = picture_overlay(edits.get("overlay"))
     if picture is not None:
         layers.append((picture, "normal", None))
@@ -485,13 +533,16 @@ def with_overlay(image, overlay):
             image = image.convert("RGBA")
             image.alpha_composite(layer)
             continue
-        if color is None:  # a layer of many colors (grain): blended pixel by pixel
+        if color is None:  # a layer of many colors (grain, a pattern gradient): blended pixel by pixel
             from PIL import ImageChops
 
-            if mode != "overlay":
-                raise ValueError("unsupported blend for a picture layer")
-            image = image.convert("RGB")
-            image = Image.composite(ImageChops.overlay(image, layer.convert("RGB")), image, layer.getchannel("A"))
+            below, above = image.convert("RGB"), layer.convert("RGB")
+            if mode in ("screen", "multiply", "overlay", "difference"):
+                mixed = getattr(ImageChops, mode)(below, above)
+            else:
+                mixed = Image.frombytes("RGB", SIZE, bytes(
+                    round(blend(mode, b, a)) for b, a in zip(below.tobytes(), above.tobytes())))
+            image = Image.composite(mixed, below, layer.getchannel("A"))
             continue
         # One color blended onto every value of each channel: a lookup table per channel.
         image = image.convert("RGB")

@@ -1191,6 +1191,33 @@ class PatternTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             editor.apply_edits(self.base, self.edits(backgroundFill=gray, grain=61))
 
+    def test_pattern_gradient_runs_across_the_screen(self):
+        def near(pixel, rgb):
+            return all(abs(a - b) <= 12 for a, b in zip(editor.rgb888(pixel), rgb))
+        black = {"kind": "solid", "color": "#000000"}
+        lines = {"kind": "lines", "opacity": 100, "size": 4, "color": "#ff0080", "gradient": {"color": "#00ffff", "angle": 180}}
+        payload, _ = editor.apply_edits(self.base, self.edits(backgroundFill=black, pattern=lines))
+        self.assertTrue(near(self.pixel(payload, 100, 0), (255, 0, 128)))  # top: the pattern color
+        self.assertTrue(near(self.pixel(payload, 100, 236), (0, 255, 255)))  # bottom: the gradient's
+        self.assertEqual(self.pixel(payload, 100, 1), 0)  # between lines: untouched
+        sideways = dict(lines, gradient={"color": "#00ffff", "angle": 90})
+        payload, _ = editor.apply_edits(self.base, self.edits(backgroundFill=black, pattern=sideways))
+        self.assertTrue(near(self.pixel(payload, 0, 0), (255, 0, 128)))
+        self.assertTrue(near(self.pixel(payload, 319, 0), (0, 255, 255)))
+        # Blended, on a gradient background and on the firmware picture, it still draws.
+        for blend in ("screen", "soft-light"):
+            with self.subTest(blend=blend):
+                fill = {"kind": "linear", "stops": [{"color": "#203040", "position": 0}, {"color": "#405060", "position": 100}], "angle": 90}
+                editor.apply_edits(self.base, self.edits(backgroundFill=fill, pattern=dict(lines, blend=blend)))
+                editor.apply_edits(self.base, self.edits(backgroundFill=black, pattern=dict(lines, blend=blend)))
+                editor.apply_edits(self.base, self.edits(pattern=dict(lines, blend=blend)))
+
+    def test_pattern_gradient_is_checked(self):
+        black = {"kind": "solid", "color": "#000000"}
+        for gradient in ({"color": "red", "angle": 0}, {"color": "#ffffff", "angle": 400}, {"color": "#ffffff", "stops": 3}, "#ffffff"):
+            with self.subTest(gradient=gradient), self.assertRaises(ValueError):
+                editor.apply_edits(self.base, self.edits(backgroundFill=black, pattern={"kind": "grid", "opacity": 50, "size": 8, "gradient": gradient}))
+
     def test_grain_values_match_the_browser(self):
         # grainValue() in tc22_editor.html gives these too (checked by the browser test).
         self.assertEqual([editor.grain_value(x, y) for x, y in ((0, 0), (1, 0), (0, 1), (319, 239), (17, 42))],

@@ -366,7 +366,9 @@
   .fx-grid, .grain-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .grain-row { margin-top: 14px; }
   .duo-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-  .duo-row #duo-label { flex: 1; color: #bfccd7; }
+  .duo-row #duo-label, .duo-row #pgrad-label { flex: 1; color: #bfccd7; }
+  #pgrad-angle { width: 112px; }
+  .duo-row.off #pgrad-angle { opacity: 0.4; }
   div.color.duo { display: block; margin: 0; }
   .duo-row.off div.color.duo { opacity: 0.4; }
   .photo-card .thumb.checker { background: repeating-conic-gradient(#2a3442 0 25%, #1b2530 0 50%) 0 0 / 12px 12px; }
@@ -638,6 +640,12 @@
           <label class="blend-field"><span class="k">Blend</span><select id="pattern-blend" aria-label="Blend"></select><span class="chev" aria-hidden="true">›</span></label>
           <span id="pattern-weight"></span>
         </div>
+        <div class="duo-row off" id="pgrad-row">
+          <button class="toggle" type="button" role="switch" aria-checked="false" id="pgrad-on" aria-labelledby="pgrad-label"></button>
+          <span id="pgrad-label" title="Fade the pattern from its color to a second color across the screen">Gradient</span>
+          <span id="pgrad-angle" title="Which way the colors run: 180° is top to bottom, 90° left to right"></span>
+          <div class="color duo"><button id="pgrad-color" type="button" class="color-field" aria-label="The color the pattern fades to" title="The color it fades to" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
+        </div>
         <div class="persp-wrap">
           <button id="persp" class="persp" type="button" aria-expanded="false" aria-controls="persp-pop">
             <span class="k">Perspective</span><span id="persp-value">Flat</span><span class="chev" aria-hidden="true">›</span>
@@ -766,12 +774,13 @@
   let kind = "photo";  // background: photo, solid, linear or radial
   let center = [50, 50], angle = 180;
   const pattern = {on: false, kind: "grid", opacity: 25, size: 16, rotation: 0, tilt: 0, fade: 35, surface: "floor",
-                   weight: 1, blend: "normal"};
+                   weight: 1, blend: "normal", gradient: false, gradAngle: 180};
   // Newer settings go in a theme only when they are used, so older themes stay as they were.
   const perspective = () => ({
     ...pattern.tilt ? {tilt: pattern.tilt, fade: pattern.fade, surface: pattern.surface} : {},
     ...pattern.weight !== 1 ? {weight: pattern.weight} : {},
     ...pattern.blend !== "normal" ? {blend: pattern.blend} : {},
+    ...pattern.gradient ? {gradient: {color: patternColor2.value, angle: pattern.gradAngle}} : {},
   });
   // Where a picture sits on the 320 x 240 screen: its size in screen pixels, its center in percent.
   const PRESETS = ["fit", "fill", "stretch", "custom"];
@@ -1076,6 +1085,14 @@
         left: `${-40 * scale}px`, top: `${-80 * scale}px`, width: `${400 * scale}px`, height: `${400 * scale}px`,
         backgroundPosition: `${40 * scale}px ${80 * scale}px`, transform: `rotate(${pattern.rotation}deg)`,
       } : {left: "", top: "", width: "", height: "", backgroundPosition: "", transform: ""});
+      // With a gradient, its colors are painted through the pattern's shape (a mask), as pattern_overlay does.
+      const mask = pattern.gradient ? {Image: `url("${tile.url}")`, Size: pat.style.backgroundSize,
+                                       Repeat: pat.style.backgroundRepeat, Position: pat.style.backgroundPosition || "0 0"} : null;
+      for (const prefix of ["mask", "webkitMask"]) {
+        for (const part of ["Image", "Size", "Repeat", "Position"]) pat.style[prefix + part] = mask ? mask[part] : "";
+      }
+      if (mask) Object.assign(pat.style, {backgroundImage: patternGradientCss(turned), backgroundSize: "100% 100%",
+                                          backgroundRepeat: "no-repeat", backgroundPosition: "0 0"});
     }
     over.hidden = upto !== "overlay";
     if (!over.hidden) Object.assign(over.style, overlayLayerCss(scale));
@@ -2192,6 +2209,29 @@
       get: () => pattern.weight, set: value => { pattern.weight = value; update(); }}),
     {refresh() { byId("pattern-blend").value = pattern.blend; }},
   );
+  // A gradient on the pattern: its color fades to a second one across the screen.
+  var patternColor2 = colorField(byId("pgrad-color"), "#5ee7ff");  // var: applySettings may run first
+  patternFields.push(
+    numField(byId("pgrad-angle"), {label: "Angle", unit: "°", min: 0, max: 359, speed: 0.5,
+      get: () => pattern.gradAngle, set: value => { pattern.gradAngle = value; update(); }}),
+    {refresh() {
+      byId("pgrad-on").setAttribute("aria-checked", String(pattern.gradient));
+      byId("pgrad-row").classList.toggle("off", !pattern.gradient);
+    }},
+  );
+  byId("pgrad-on").addEventListener("click", () => { pattern.gradient = !pattern.gradient; showPattern(); update(); });
+  // linear_picture in tc22_editor.py: across the 320 x 240 screen from its center. A turned
+  // pattern's box is a 400 px square turned with it, so the angle turns back by the pattern's turn
+  // and the stops go where the screen's own gradient line ends.
+  function patternGradientCss(turned) {
+    const rad = degrees => degrees * Math.PI / 180;
+    const along = turned ? pattern.gradAngle - pattern.rotation : pattern.gradAngle;
+    const [width, height] = turned ? [400, 400] : [320, 240];
+    const span = 320 * Math.abs(Math.sin(rad(pattern.gradAngle))) + 240 * Math.abs(Math.cos(rad(pattern.gradAngle)));
+    const line = width * Math.abs(Math.sin(rad(along))) + height * Math.abs(Math.cos(rad(along)));
+    const reach = 50 * span / line;
+    return `linear-gradient(${along}deg, ${patternColor.value} ${50 - reach}%, ${patternColor2.value} ${50 + reach}%)`;
+  }
 
   // ---- Photo filters (pixelate, blur, duotone, darken: photo_filters in tc22_editor.py) and grain ----
   // Newer settings go in a theme only when they are used.
@@ -3251,6 +3291,9 @@
       pattern.fade = inRange(p.fade, 0, 100) ? Math.round(p.fade) : 35;
       pattern.weight = inRange(p.weight, 1, 16) ? Math.round(p.weight) : 1;
       pattern.blend = BLENDS.some(([name]) => name === p.blend) ? p.blend : "normal";
+      const g = p.gradient;
+      pattern.gradient = !!g && typeof g === "object" && hexColor(g.color) && inRange(g.angle ?? 180, 0, 360);
+      if (pattern.gradient) { patternColor2.value = g.color; pattern.gradAngle = Math.round(g.angle ?? 180) % 360; }
       if (hexColor(p.color)) patternColor.value = p.color;
     }
     const o = saved.overlay;
