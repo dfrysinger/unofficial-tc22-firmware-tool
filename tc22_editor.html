@@ -694,36 +694,13 @@
   // ---- What the browser sends to be drawn ----
   const colors = () => Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value]));
 
-  function backgroundFill() {
-    if (kind === "solid") return {kind, color: solid.value};
-    const fill = {kind, stops: sortedStops().map(({color, position}) => ({color, position}))};
-    if (kind === "linear") fill.angle = angle;
-    else Object.assign(fill, {center: [...center], shape: "ellipse"});
-    return fill;
-  }
-
-  function patternSettings() {
-    if (!pattern.on) return null;
-    return {kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value, rotation: pattern.rotation,
-            ...perspective()};
-  }
+  const patternSettings = () => settings().pattern;
   const placed = ({width, height, x, y, opacity, repeat}) => ({width, height, x, y, opacity, repeat});
-  function overlaySettings() {
-    if (!overlay.on || !overlay.image) return null;
-    return {image: overlay.image, ...placed(overlay)};
-  }
 
+  // What the firmware is asked to draw for the theme being edited: the same request a library
+  // thumbnail or share image of this theme makes (themeEdits).
   function settings() {
-    const usePhotoKind = kind === "photo";
-    return {
-      colors: colors(),
-      image: usePhotoKind && image ? image : null,
-      photo: usePhotoKind ? placed(photo) : null,
-      backgroundFill: usePhotoKind ? null : backgroundFill(),
-      pattern: patternSettings(),
-      overlay: overlaySettings(),
-      state: stateIds[currentState],
-    };
+    return themeEdits({theme: themeSettings(), pictures: currentPictures()}, stateIds[currentState]);
   }
 
   async function send(path, edits) {
@@ -2478,7 +2455,10 @@
   }
 
   // The render request for a library theme, built like settings() is from the editor.
-  function themeEdits(item) {
+  // THE place a theme becomes a firmware request. The editor (settings), library thumbnails and
+  // share images all use it, so a setting reaches all of them or none. The pattern goes through
+  // whole: the server checks every field, and a new one can't be left behind here.
+  function themeEdits(item, state = stateIds[0]) {
     const theme = {...defaultTheme, ...item.theme, colors: {...defaultTheme.colors, ...item.theme?.colors}};
     const fill = theme.background !== "color" ? "photo" : ["solid", "linear", "radial"].includes(theme.fill) ? theme.fill : "solid";
     const sorted = [...theme.stops].sort((a, b) => a.position - b.position);
@@ -2493,12 +2473,24 @@
       image: fill === "photo" ? pictures.photo?.data || null : null,
       photo: fill === "photo" ? placed({...placement(), ...theme.photo}) : null,
       backgroundFill,
-      pattern: pat?.on ? {kind: pat.kind, opacity: pat.opacity, size: pat.size, color: pat.color, rotation: pat.rotation || 0} : null,
+      pattern: pat?.on ? (({on, ...drawn}) => drawn)(pat) : null,
       overlay: theme.overlay?.on && pictures.overlay?.data ? {image: pictures.overlay.data, ...placed({...placement(), ...theme.overlay})} : null,
-      state: stateIds[0],
+      state,
     };
   }
-  const thumbWanted = () => library.items.find(item => item.thumb?.version !== firmwareVersion);
+  // A thumbnail is redrawn whenever its request changes (pictures aside, which don't change
+  // within a library theme), or the firmware does, or DRAWING is bumped after the server's
+  // drawing changes.
+  const DRAWING = 2;
+  function thumbKey(item) {
+    if (!defaultTheme) return null;  // no firmware yet
+    const {image, overlay, ...rest} = themeEdits(item);
+    const text = JSON.stringify([firmwareVersion, DRAWING, rest, !!image, overlay && {...overlay, image: !!overlay.image}]);
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(36);
+  }
+  const thumbWanted = () => defaultTheme && library.items.find(item => item.thumb?.version !== thumbKey(item));
   async function renderThumb(item) {
     let url = null;
     try {
@@ -2510,7 +2502,7 @@
       bitmap.close();
       url = canvas.toDataURL("image/jpeg", 0.85);
     } catch {}
-    item.thumb = {version: firmwareVersion, url};
+    item.thumb = {version: thumbKey(item), url};
     saveLibrary();
     // Only this card changes, so a name being typed elsewhere in the row isn't lost.
     const apply = byId("library").querySelector(`[data-id="${item.id}"] .lib-apply`);
@@ -2557,8 +2549,9 @@
       save.addEventListener("click", () => saveInto(item));
       apply.title = `Use “${item.name}”`;
       apply.setAttribute("aria-label", `Use the ${item.name} theme`);
-      if (item.thumb?.version === firmwareVersion && item.thumb.url) apply.style.backgroundImage = `url("${item.thumb.url}")`;
-      else if (item.thumb?.version !== firmwareVersion) apply.classList.add("pending");
+      // An outdated thumbnail stays up, dimmed, until its new one is drawn.
+      if (item.thumb?.url) apply.style.backgroundImage = `url("${item.thumb.url}")`;
+      if (item.thumb?.version !== thumbKey(item)) apply.classList.add("pending");
       name.textContent = item.name;
       name.title = `${item.name}: double-click to rename`;
       remove.title = remove.ariaLabel = `Delete ${item.name}`;
