@@ -314,7 +314,49 @@ def open_picture(data, what):
 STOCK_PLACEMENT = {"width": 320, "height": 240, "x": 50, "y": 50, "opacity": 100, "repeat": False}
 
 
-def placed_picture(image, placement, what):
+FILTERS = ("pixelate", "blur", "duotone", "darken")
+
+
+def photo_filters(tile, filters):
+    """The photo's filters on its placed picture, in this order: pixelate (blocks of that many
+    screen pixels, from the picture's top left), blur (Gaussian, that radius in screen pixels),
+    duotone (brightness mapped from the first color to the second) and darken (percent).
+
+    The browser's live preview approximates these (photoFilterCss in tc22_editor.html); the frame
+    the firmware draws is this.
+    """
+    if filters is None:
+        return tile
+    if not isinstance(filters, dict) or set(filters) - set(FILTERS):
+        raise ValueError("unknown photo filter")
+    from PIL import Image, ImageFilter, ImageOps
+
+    block = size_in(filters.get("pixelate", 0), 0, 32, "pixelate")
+    if block > 1:
+        columns, rows = -(-tile.width // block), -(-tile.height // block)
+        small = tile.resize((columns, rows), Image.Resampling.BOX)
+        tile = small.resize((columns * block, rows * block), Image.Resampling.NEAREST).crop((0, 0, tile.width, tile.height))
+    radius = number(filters.get("blur", 0), 0, 20, "blur")
+    if radius:
+        tile = tile.filter(ImageFilter.GaussianBlur(radius))
+    duotone = filters.get("duotone")
+    if duotone is not None:
+        if not isinstance(duotone, list) or len(duotone) != 2 or not all(isinstance(c, str) for c in duotone):
+            raise ValueError("duotone needs two colors")
+        dark, light = (rgb888(parse_color(color)) for color in duotone)
+        alpha = tile.getchannel("A")
+        tile = ImageOps.colorize(tile.convert("L"), dark, light).convert("RGBA")
+        tile.putalpha(alpha)
+    darken = number(filters.get("darken", 0), 0, 90, "darken")
+    if darken:
+        keep = 1 - darken / 100
+        alpha = tile.getchannel("A")
+        tile = tile.convert("RGB").point(lambda value: round(value * keep)).convert("RGBA")
+        tile.putalpha(alpha)
+    return tile
+
+
+def placed_picture(image, placement, what, filters=None):
     """A picture sized to width x height, centered on x, y (percent of the screen), drawn once or
     repeated in both directions, with its opacity applied, as a full-screen RGBA layer.
 
@@ -333,7 +375,7 @@ def placed_picture(image, placement, what):
         raise ValueError(f"{what} repeat must be true or false")
     from PIL import Image
 
-    tile = image.resize((width, height), Image.Resampling.LANCZOS)
+    tile = photo_filters(image.resize((width, height), Image.Resampling.LANCZOS), filters)
     left = round(SIZE[0] * x / 100 - width / 2)
     top = round(SIZE[1] * y / 100 - height / 2)
     layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
@@ -384,9 +426,28 @@ def blend(mode, below, above):
     return out * 255
 
 
+def grain_value(x, y):
+    """Film grain at one screen pixel, 0-255: a fixed hash, so every render has the same grain.
+    The browser makes the same values (grainValue in tc22_editor.html)."""
+    h = (x * 374761393 + y * 668265263) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (h ^ (h >> 16)) & 255
+
+
+@functools.cache
+def grain_layer(amount):
+    """Grain over the whole screen at `amount` percent, blended with "overlay"."""
+    from PIL import Image
+
+    noise = Image.frombytes("L", SIZE, bytes(grain_value(x, y) for y in range(SIZE[1]) for x in range(SIZE[0])))
+    layer = Image.merge("RGB", (noise, noise, noise)).convert("RGBA")
+    layer.putalpha(round(255 * amount / 100))
+    return layer
+
+
 def overlays(edits):
     """The layers drawn over the background, bottom first, as (RGBA layer, blend mode, color)
-    where the layer is one color, else None: the pattern, then the overlay picture. Or None."""
+    where the layer is one color, else None: the pattern, the overlay picture, then grain. Or None."""
     layers = []
     pattern = edits.get("pattern")
     layer = pattern_overlay(pattern)
@@ -398,15 +459,20 @@ def overlays(edits):
     picture = picture_overlay(edits.get("overlay"))
     if picture is not None:
         layers.append((picture, "normal", None))
+    grain = edits.get("grain")
+    if grain is not None:
+        amount = size_in(grain, 0, 60, "grain")
+        if amount:
+            layers.append((grain_layer(amount), "overlay", None))
     return layers or None
 
 
-def on_black(image, placement):
+def on_black(image, placement, filters=None):
     """A placed photo over black, which shows around it and through it when faded."""
     from PIL import Image
 
     screen = Image.new("RGBA", SIZE, "black")
-    screen.alpha_composite(placed_picture(image, placement, "photo"))
+    screen.alpha_composite(placed_picture(image, placement, "photo", filters))
     return screen.convert("RGB")
 
 
@@ -418,6 +484,14 @@ def with_overlay(image, overlay):
         if mode == "normal":
             image = image.convert("RGBA")
             image.alpha_composite(layer)
+            continue
+        if color is None:  # a layer of many colors (grain): blended pixel by pixel
+            from PIL import ImageChops
+
+            if mode != "overlay":
+                raise ValueError("unsupported blend for a picture layer")
+            image = image.convert("RGB")
+            image = Image.composite(ImageChops.overlay(image, layer.convert("RGB")), image, layer.getchannel("A"))
             continue
         # One color blended onto every value of each channel: a lookup table per channel.
         image = image.convert("RGB")
@@ -565,6 +639,8 @@ def apply_edits(base, edits):
     fill = edits.get("backgroundFill")
     overlay = overlays(edits)
     if fill is not None:
+        if edits.get("filters") is not None:
+            raise ValueError("photo filters need a photo background")
         if encoded is not None:
             raise ValueError("supply a background color or an image, not both")
         payload[IMAGE_OFFSET:IMAGE_END] = background_fill(fill, overlay)
@@ -574,14 +650,17 @@ def apply_edits(base, edits):
         data = base64.b64decode(encoded, validate=True)
         if len(data) > MAX_IMAGE:
             raise ValueError("use an image smaller than 8 MiB")
-        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(on_black(open_picture(data, "photo"), edits.get("photo")), overlay)
+        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(
+            on_black(open_picture(data, "photo"), edits.get("photo"), edits.get("filters")), overlay
+        )
     else:  # the firmware's own picture, placed like a photo when it has been moved or resized
         placement = edits.get("photo")
+        filters = edits.get("filters")
         moved = placement is not None and placement != STOCK_PLACEMENT
-        if moved or overlay is not None:
+        if moved or filters is not None or overlay is not None:
             stock = decode_pixels(payload[IMAGE_OFFSET:IMAGE_END])
-            if moved:
-                stock = on_black(stock.convert("RGBA"), placement)
+            if moved or filters is not None:
+                stock = on_black(stock.convert("RGBA"), placement or STOCK_PLACEMENT, filters)
             payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(stock, overlay)
     return payload, state
 

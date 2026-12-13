@@ -860,6 +860,9 @@ class DropTests(unittest.TestCase):
         self.assertIn('sending["result"] = previous_result', handler)
 
 
+GRAIN_SAMPLES = [0, 214, 37, 245, 148]  # grain_value at (0,0) (1,0) (0,1) (319,239) (17,42)
+
+
 class PatternTests(unittest.TestCase):
     """The pattern overlay is baked into the theme's background, over any background."""
 
@@ -1132,6 +1135,66 @@ class PatternTests(unittest.TestCase):
                 editor.apply_edits(self.base, self.edits(overlay=overlay))
 
 
+
+    def stock(self, pixel_at):
+        """A base package whose firmware picture is pixel_at(x, y) -> RGB565."""
+        base = bytearray(self.base)
+        base[editor.IMAGE_OFFSET:editor.IMAGE_END] = b"".join(
+            struct.pack(">H", pixel_at(x, y)) for y in range(240) for x in range(320))
+        return bytes(base)
+
+    def test_darken_and_duotone_filter_the_firmware_picture(self):
+        white = self.stock(lambda x, y: 0xFFFF)
+        payload, _ = editor.apply_edits(white, self.edits(filters={"darken": 50}))
+        self.assertTrue(all(120 <= c <= 136 for c in editor.rgb888(self.pixel(payload, 100, 100))))
+        split = self.stock(lambda x, y: 0xFFFF if x >= 160 else 0)
+        payload, _ = editor.apply_edits(split, self.edits(filters={"duotone": ["#200040", "#ffd080"]}))
+        near = lambda pixel, hex: all(abs(a - b) <= 20 for a, b in zip(editor.rgb888(pixel), bytes.fromhex(hex[1:])))  # the firmware's white is 248, 252, 248
+        self.assertTrue(near(self.pixel(payload, 10, 10), "#200040"))  # dithered to RGB565
+        self.assertTrue(near(self.pixel(payload, 300, 10), "#ffd080"))
+
+    def test_pixelate_makes_blocks_from_the_top_left(self):
+        checker = self.stock(lambda x, y: 0xFFFF if (x + y) % 2 else 0)
+        payload, _ = editor.apply_edits(checker, self.edits(filters={"pixelate": 8}))
+        block = {self.pixel(payload, x, y) for x in range(8, 16) for y in range(8, 16)}
+        self.assertEqual(len(block), 1)
+
+    def test_blur_softens_an_edge(self):
+        split = self.stock(lambda x, y: 0xFFFF if x >= 160 else 0)
+        sharp, _ = editor.apply_edits(split, self.edits(filters={"blur": 0}))
+        soft, _ = editor.apply_edits(split, self.edits(filters={"blur": 4}))
+        self.assertEqual(self.pixel(sharp, 158, 50), 0)
+        self.assertTrue(0 < self.pixel(soft, 158, 50) < 0xFFFF)
+
+    def test_filters_are_checked(self):
+        for filters in ({"sharpen": 1}, {"blur": 99}, {"pixelate": 2.5}, {"duotone": ["#000000"]}, {"darken": -1}):
+            with self.subTest(filters=filters), self.assertRaises((ValueError, editor.argparse.ArgumentTypeError)):
+                editor.apply_edits(self.base, self.edits(filters=filters))
+        with self.assertRaises(ValueError):
+            editor.apply_edits(self.base, self.edits(backgroundFill={"kind": "solid", "color": "#000000"}, filters={"blur": 2}))
+
+    def test_grain_is_fixed_and_works_on_any_background(self):
+        gray = {"kind": "solid", "color": "#808080"}
+        plain, _ = editor.apply_edits(self.base, self.edits(backgroundFill=gray))
+        none, _ = editor.apply_edits(self.base, self.edits(backgroundFill=gray, grain=0))
+        self.assertEqual(plain, none)
+        once, _ = editor.apply_edits(self.base, self.edits(backgroundFill=gray, grain=40))
+        again, _ = editor.apply_edits(self.base, self.edits(backgroundFill=gray, grain=40))
+        self.assertEqual(once, again)
+        self.assertGreater(len({self.pixel(once, x, 7) for x in range(64)}), 4)
+        fill = {"kind": "linear", "stops": [{"color": "#102030", "position": 0}, {"color": "#405060", "position": 100}], "angle": 90}
+        smooth, _ = editor.apply_edits(self.base, self.edits(backgroundFill=fill))
+        grainy, _ = editor.apply_edits(self.base, self.edits(backgroundFill=fill, grain=40))
+        self.assertNotEqual(smooth, grainy)
+        photo, _ = editor.apply_edits(self.stock(lambda x, y: 0x8410), self.edits(grain=40))
+        self.assertGreater(len({self.pixel(photo, x, 7) for x in range(64)}), 4)
+        with self.assertRaises(ValueError):
+            editor.apply_edits(self.base, self.edits(backgroundFill=gray, grain=61))
+
+    def test_grain_values_match_the_browser(self):
+        # grainValue() in tc22_editor.html gives these too (checked by the browser test).
+        self.assertEqual([editor.grain_value(x, y) for x, y in ((0, 0), (1, 0), (0, 1), (319, 239), (17, 42))],
+                         GRAIN_SAMPLES)
 
 class FakeDisk:
     """Stands in for Win32Disk, recording every call."""

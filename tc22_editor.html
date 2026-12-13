@@ -110,7 +110,9 @@
   /* A screen: the background, the pattern, then the firmware's text and icons with transparency.
      The big screen puts the firmware's own frame on top once it's drawn. */
   .screen { position: relative; overflow: hidden; background: #000; }
-  .screen > .bg, .screen > .photo, .screen > .pattern, .screen > .overlay, .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .screen > .bg, .screen > .photo, .screen > .pattern, .screen > .overlay, .screen > .grain, .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* Film grain: one fixed picture of noise, blended "overlay" (grain_layer in tc22_editor.py). */
+  .screen > .grain { background-size: 100% 100%; image-rendering: pixelated; mix-blend-mode: overlay; pointer-events: none; }
   .screen > .pattern { image-rendering: pixelated; }
   .screen, .persp-pad { isolation: isolate; }  /* the pattern blends with the screen's own layers only */
   .screen > .text { image-rendering: pixelated; }
@@ -255,6 +257,7 @@
   #colors .name { display: grid; gap: 1px; font-size: 13px; line-height: 1.25; }
   #colors code { font-size: 11px; }
   #colors div.color:nth-child(n+3) > .pop { left: auto; right: 0; }
+  div.color.duo > .pop { left: auto; right: 0; }  /* the swatches sit at the panel's right edge */
   .sv { position: relative; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none;
         background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue, 0) 100% 50%)); }
   .sv-knob { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%;
@@ -358,6 +361,14 @@
   .sliders div.color { display: block; margin: 0; grid-row: span 2; height: 66px; }
   .sliders .swatch-big .color-field { width: 66px; height: 66px; }
   .sliders.no-weight .blend-field { grid-column: span 2; }
+  /* Photo filters, and grain for any background. */
+  .fx { margin-top: 14px; }
+  .fx-grid, .grain-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .grain-row { margin-top: 14px; }
+  .duo-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .duo-row #duo-label { flex: 1; color: #bfccd7; }
+  div.color.duo { display: block; margin: 0; }
+  .duo-row.off div.color.duo { opacity: 0.4; }
   .photo-card .thumb.checker { background: repeating-conic-gradient(#2a3442 0 25%, #1b2530 0 50%) 0 0 / 12px 12px; }
 
   /* Number fields, as in Figma: drag sideways to scrub, click to type with a slider underneath. */
@@ -513,7 +524,7 @@
     <section class="stage" id="stage" aria-label="Preview">
       <div class="station-art" id="station-art">
         <div class="screen loading" id="screen" role="tabpanel">
-          <div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay"></div><img class="text" alt="">
+          <div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay"></div><div class="grain" hidden></div><img class="text" alt="">
           <img id="preview" class="frame" alt="Emulated TC22 display" width="320" height="240" hidden>
           <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
           <div class="read-mark" id="read-mark" hidden></div>
@@ -566,6 +577,20 @@
         </label>
         <button id="clear" type="button" class="quiet" hidden>Use the firmware's own picture</button>
         <div class="image-edit" id="photo-edit" hidden></div>
+        <div class="fx" id="photo-fx">
+          <span class="label">Filters</span>
+          <div class="fx-grid">
+            <span id="fx-blur" title="Soften the picture"></span>
+            <span id="fx-pixelate" title="Big square pixels, this many screen pixels across"></span>
+            <span id="fx-darken" title="Darken the picture so text stands out"></span>
+          </div>
+          <div class="duo-row off">
+            <button class="toggle" type="button" role="switch" aria-checked="false" id="fx-duotone" aria-labelledby="duo-label"></button>
+            <span id="duo-label" title="Redraw the picture in two colors: one for its dark parts, one for its light parts">Duotone</span>
+            <div class="color duo"><button id="duo-dark" type="button" class="color-field" aria-label="Duotone color for dark parts" title="Color for dark parts" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
+            <div class="color duo"><button id="duo-light" type="button" class="color-field" aria-label="Duotone color for light parts" title="Color for light parts" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
+          </div>
+        </div>
       </div>
       <div class="solid-picker" id="solid-row" role="group" aria-label="Background color">
         <div class="sv" aria-label="Saturation and brightness"><div class="sv-knob"></div></div>
@@ -597,6 +622,7 @@
         <span class="label" id="picker-label">Center</span>
         <button class="picker" type="button" id="picker"></button>
       </div>
+      <div class="grain-row"><span id="bg-grain" title="Film grain over the whole background"></span></div>
     </section>
     <section>
       <div class="pattern-head">
@@ -693,6 +719,13 @@
     <button value="update" class="primary" id="keep-update"></button>
   </form>
 </dialog>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <!-- Duotone for the live preview: brightness (ITU-R 601, as Pillow's "L"), then mapped from one color to the other. -->
+  <filter id="duotone" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0 0 0 1 0"/>
+    <feComponentTransfer><feFuncR id="duo-r" type="table" tableValues="0 1"/><feFuncG id="duo-g" type="table" tableValues="0 1"/><feFuncB id="duo-b" type="table" tableValues="0 1"/></feComponentTransfer>
+  </filter>
+</svg>
 <dialog id="gallery-dialog" class="dialog" aria-labelledby="gallery-title">
   <h2 id="gallery-title">Theme gallery</h2>
   <p id="gallery-status" class="gallery-note" role="status"></p>
@@ -984,10 +1017,15 @@
       opacity: place.opacity / 100,
     };
   }
-  const HIDDEN = {backgroundImage: "none", opacity: 0};
+  const HIDDEN = {backgroundImage: "none", opacity: 0, filter: "none", imageRendering: ""};
   function photoLayerCss(scale) {
     const picture = kind === "photo" && photoPicture();
-    return picture ? placedCss(photo, picture, scale) : HIDDEN;
+    if (!picture) return HIDDEN;
+    const blocks = fx.pixelate > 1 && pixelated(picture);
+    const css = {...placedCss(photo, blocks || picture, scale), filter: photoFilterCss(scale), imageRendering: ""};
+    if (blocks) Object.assign(css, {backgroundSize: `${blocks.columns * blocks.block * scale}px ${blocks.rows * blocks.block * scale}px`,
+                                    imageRendering: "pixelated"});
+    return css;
   }
   function overlayLayerCss(scale) {
     return overlay.on && overlayImage ? placedCss(overlay, overlayImage, scale) : HIDDEN;
@@ -1041,6 +1079,11 @@
     }
     over.hidden = upto !== "overlay";
     if (!over.hidden) Object.assign(over.style, overlayLayerCss(scale));
+    const grainBox = get("grain");
+    if (grainBox) {
+      grainBox.hidden = !grain || upto !== "overlay";
+      if (!grainBox.hidden) Object.assign(grainBox.style, {backgroundImage: `url("${grainPicture()}")`, opacity: grain / 100});
+    }
   }
 
   function paintScreen(screen, index) {
@@ -1320,7 +1363,7 @@
       const tab = Object.assign(document.createElement("button"), {type: "button"});
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-controls", "screen");
-      tab.innerHTML = `<div class="screen"><div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay"></div><img class="text" alt=""></div><span></span>`;
+      tab.innerHTML = `<div class="screen"><div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay"></div><div class="grain" hidden></div><img class="text" alt=""></div><span></span>`;
       tab.querySelector("span").textContent = name;
       tab.addEventListener("click", () => selectState(index));
       tab.addEventListener("keydown", event => {
@@ -2150,6 +2193,85 @@
     {refresh() { byId("pattern-blend").value = pattern.blend; }},
   );
 
+  // ---- Photo filters (pixelate, blur, duotone, darken: photo_filters in tc22_editor.py) and grain ----
+  // Newer settings go in a theme only when they are used.
+  const fx = {blur: 0, pixelate: 0, darken: 0, duotone: false};
+  var grain = 0;  // var: applySettings may run before this line does
+  var duoDark = colorField(byId("duo-dark"), "#1d1140"), duoLight = colorField(byId("duo-light"), "#ffd27a");
+  function filtersSetting() {
+    const f = {...fx.pixelate > 1 ? {pixelate: fx.pixelate} : {}, ...fx.blur ? {blur: fx.blur} : {},
+               ...fx.duotone ? {duotone: [duoDark.value, duoLight.value]} : {}, ...fx.darken ? {darken: fx.darken} : {}};
+    return Object.keys(f).length ? {filters: f} : {};
+  }
+  var fxFields = [
+    numField(byId("fx-blur"), {label: "Blur", unit: "px", min: 0, max: 20, speed: 0.1,
+      get: () => fx.blur, set: value => { fx.blur = value; update(); }}),
+    numField(byId("fx-pixelate"), {label: "Pixels", unit: "px", min: 0, max: 32, speed: 0.15,
+      get: () => fx.pixelate, set: value => { fx.pixelate = value; update(); }}),
+    numField(byId("fx-darken"), {label: "Darken", unit: "%", min: 0, max: 90, speed: 0.5,
+      get: () => fx.darken, set: value => { fx.darken = value; update(); }}),
+    numField(byId("bg-grain"), {label: "Grain", unit: "%", min: 0, max: 60, speed: 0.3,
+      get: () => grain, set: value => { grain = value; update(); }}),
+  ];
+  function showFilters() {
+    fxFields?.forEach(field => field.refresh());
+    byId("fx-duotone").setAttribute("aria-checked", String(fx.duotone));
+    byId("fx-duotone").closest(".duo-row").classList.toggle("off", !fx.duotone);
+  }
+  byId("fx-duotone").addEventListener("click", () => { fx.duotone = !fx.duotone; showFilters(); update(); });
+  // The live preview's filters: CSS for blur and darken, the SVG filter above for duotone, and for
+  // pixelate a copy of the picture with one pixel per block, drawn with hard edges.
+  function photoFilterCss(scale) {
+    const parts = [];
+    if (fx.blur) parts.push(`blur(${fx.blur * scale}px)`);
+    if (fx.duotone) {
+      const [dark, light] = [duoDark.value, duoLight.value].map(rgbOf);
+      ["r", "g", "b"].forEach((channel, i) => byId(`duo-${channel}`).setAttribute("tableValues", `${dark[i] / 255} ${light[i] / 255}`));
+      parts.push("url(#duotone)");
+    }
+    if (fx.darken) parts.push(`brightness(${1 - fx.darken / 100})`);
+    return parts.join(" ") || "none";
+  }
+  const blocky = new Map();
+  function pixelated(picture) {
+    const block = fx.pixelate, columns = Math.ceil(photo.width / block), rows = Math.ceil(photo.height / block);
+    const key = `${picture.url} ${columns} ${rows}`;
+    let entry = blocky.get(key);
+    if (!entry) {
+      entry = {columns, rows, url: null};
+      blocky.set(key, entry);
+      if (blocky.size > 16) blocky.delete(blocky.keys().next().value);
+      (async () => {
+        const img = await loadImage(picture.url);
+        const canvas = Object.assign(document.createElement("canvas"), {width: columns, height: rows});
+        const g = canvas.getContext("2d");
+        g.imageSmoothingQuality = "high";
+        g.drawImage(img, 0, 0, columns, rows);
+        entry.url = canvas.toDataURL();
+        paint();
+      })().catch(() => {});
+    }
+    return entry.url ? {...entry, block} : null;
+  }
+  // Grain: grain_value() in tc22_editor.py, the same numbers.
+  const grainValue = (x, y) => {
+    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) & 255;
+  };
+  let grainURL = null;
+  function grainPicture() {
+    if (grainURL) return grainURL;
+    const canvas = Object.assign(document.createElement("canvas"), {width: 320, height: 240});
+    const g = canvas.getContext("2d"), data = g.createImageData(320, 240);
+    for (let y = 0; y < 240; y++) for (let x = 0; x < 320; x++) {
+      const i = 4 * (y * 320 + x), v = grainValue(x, y);
+      data.data.set([v, v, v, 255], i);
+    }
+    g.putImageData(data, 0, 0);
+    return grainURL = canvas.toDataURL();
+  }
+
   // ---- Perspective: the pattern as a floor, seen by a tilted camera ----
   var perspFields = [  // var: showPattern() may run before this line does
     numField(byId("persp-fade"), {label: "Fog", unit: "%", min: 0, max: 100, speed: 0.5,
@@ -2319,6 +2441,8 @@
       pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value,
                 rotation: pattern.rotation, ...perspective()},
       overlay: {on: overlay.on, ...placed(overlay), lock: overlay.lock, preset: overlay.preset},
+      ...filtersSetting(),
+      ...grain ? {grain} : {},
     };
   }
   // Where the user was: kept across refreshes, but not part of a theme.
@@ -2703,6 +2827,8 @@
       backgroundFill,
       pattern: pat?.on ? (({on, ...drawn}) => drawn)(pat) : null,
       overlay: theme.overlay?.on && pictures.overlay?.data ? {image: pictures.overlay.data, ...placed({...placement(), ...theme.overlay})} : null,
+      ...fill === "photo" && theme.filters ? {filters: theme.filters} : {},
+      ...theme.grain ? {grain: theme.grain} : {},
       state,
     };
   }
@@ -3132,6 +3258,15 @@
       overlay.on = o.on === true;
       restorePlacement(overlay, o);
     }
+    // Filters and grain: absent means none (themes from before them, and every theme not using them).
+    const f = saved.filters && typeof saved.filters === "object" ? saved.filters : {};
+    fx.blur = inRange(f.blur, 0, 20) ? Math.round(f.blur) : 0;
+    fx.pixelate = inRange(f.pixelate, 0, 32) ? Math.round(f.pixelate) : 0;
+    fx.darken = inRange(f.darken, 0, 90) ? Math.round(f.darken) : 0;
+    fx.duotone = Array.isArray(f.duotone) && f.duotone.length === 2 && f.duotone.every(hexColor);
+    if (fx.duotone) [duoDark.value, duoLight.value] = f.duotone;
+    grain = inRange(saved.grain, 0, 60) ? Math.round(saved.grain) : 0;
+    showFilters();
   }
   async function restoreState() {
     let saved = null;
