@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     // MARK: - Files opened from Finder: themes and firmware
 
     static let openable: Set<String> = ["tc22theme", "gbn", "bin", "zip"]
+    static let droppable = openable.union(["png"])  // a share image carries a theme
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let file = urls.last(where: { Self.openable.contains($0.pathExtension.lowercased()) }) else { return }
@@ -219,6 +220,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // A file dropped where the page didn't take it makes WebKit load it, which would end in a
+        // "Save as" sheet. Open it like a file opened from Finder instead (or ignore it).
+        if let url = action.request.url, url.isFileURL {
+            decisionHandler(.cancel)
+            if Self.droppable.contains(url.pathExtension.lowercased()) {
+                pendingFile = url
+                deliveryTries = 0
+                deliverFile()
+            }
+            return
+        }
         if action.shouldPerformDownload { return decisionHandler(.download) }
         if let url = action.request.url, let host = url.host, host != "127.0.0.1",
            ["http", "https"].contains(url.scheme ?? "") {

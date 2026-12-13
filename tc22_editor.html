@@ -276,12 +276,17 @@
   .pattern-head { display: flex; align-items: center; justify-content: space-between; }
   .persp-wrap { position: relative; margin-top: 6px; }
 
-  .blend-field { display: flex; align-items: center; height: 30px; min-width: 0; border: 1px solid #2a3442; border-radius: 6px; background: #0f1720; }
-  .blend-field:hover { border-color: #3a4757; }
+  /* A menu, not a number to scrub: the whole box opens it (the select fills it under its label and
+     chevron), it takes a pointer rather than the ↔ scrub cursor, and it sits a shade lighter. */
+  .blend-field { position: relative; display: flex; align-items: center; height: 30px; min-width: 0; border: 1px solid #2a3442;
+                 border-radius: 6px; background: #17212c; cursor: pointer; }
+  .blend-field:hover { border-color: #3a4757; background: #1b2633; }
+  .blend-field .k, .blend-field .chev { position: relative; z-index: 1; pointer-events: none; }
+  .blend-field .chev { margin-left: auto; }
   .blend-field:focus-within { border-color: #9de8fa; }
   .blend-field .k { flex: none; padding: 0 6px 0 9px; color: #93a1ae; font-size: 12px; }
   .blend-field .chev { flex: none; margin-right: 10px; color: #6f7d8a; transform: rotate(90deg); pointer-events: none; }
-  .blend-field select { flex: 1; min-width: 0; height: 100%; padding: 0 6px 0 0; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
+  .blend-field select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 26px 0 48px; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
                   color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
   .blend-field select option { background: #1b2530; }
   .persp { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 10px 0 9px; border: 1px solid #2a3442;
@@ -2866,6 +2871,7 @@
     if (!isPicture(event)) return byId("firmware-bar");
     return byId(onOverlayCard(event) ? "overlay-card" : "photo-card");
   }
+  addEventListener("dragenter", event => event.preventDefault());
   addEventListener("dragover", event => {
     event.preventDefault();
     if (!event.dataTransfer.types.includes("Files")) return;
