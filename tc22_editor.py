@@ -690,7 +690,6 @@ class Firmware:
         self.layout = locate(base)  # theme edits never move code, so one layout serves every preview
         self.states = cached_states(base, self.layout)
         self.iron = cached_iron(base, self.layout)  # shown as a C245, the usual handle
-
     def settings(self):
         return {
             "loaded": True,
@@ -974,7 +973,7 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
             if not self.valid_host() or self.headers.get("Origin") not in (None, origin):
                 self.send_error(403)
                 return
-            if self.path not in ("/load", "/preview", "/export", "/send", "/prepare"):
+            if self.path not in ("/load", "/preview", "/backdrop", "/export", "/send", "/prepare"):
                 self.send_error(404)
                 return
             expected = "application/octet-stream" if self.path == "/load" else "application/json"
@@ -1020,7 +1019,9 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                 payload, state = apply_edits(loaded.base, edits)
                 if state not in loaded.states:
                     raise ValueError("this firmware has no such screen")
-                if self.path == "/export":
+                if self.path == "/backdrop":  # the background as the station will show it, for the readability check
+                    self.reply(200, "image/png", base64.b64decode(png_data(payload[IMAGE_OFFSET:IMAGE_END])))
+                elif self.path == "/export":
                     self.reply(200, "application/octet-stream", make_gbn(payload))
                 elif self.path in ("/send", "/prepare"):
                     package = make_gbn(payload)

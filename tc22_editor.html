@@ -128,6 +128,22 @@
   .dock button:hover { color: #eef3f8; }
   .dock [aria-selected="true"] { color: #eef3f8; }
   .dock [aria-selected="true"] .screen { box-shadow: 0 0 0 2px #9de8fa; }
+  .dock button.hard > span::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 5px;
+                                    border-radius: 50%; background: #f5b94a; vertical-align: middle; }
+  /* Readability: where text is hard to read, marked on the big screen. */
+  .read-mark { position: absolute; z-index: 3; border: 2px dashed #f5b94a; border-radius: 4px; pointer-events: none;
+               box-shadow: 0 0 0 1px rgb(0 0 0 / 50%), 0 0 12px rgb(245 185 74 / 45%); }
+  .read-status { font-size: 12px; color: #7f8d99; }
+  .read-status.warn { color: #f5b94a; }
+  .read-issues { display: grid; gap: 4px; margin-top: 12px; }
+  .read-issue { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border-radius: 8px;
+                background: #2a2216; color: #e8d9bd; font-size: 12.5px; line-height: 1.3; cursor: pointer; }
+  .read-issue:hover { background: #33291a; }
+  .read-issue .sw { flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--value); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%); }
+  .read-issue .what { flex: 1; min-width: 0; }
+  .read-issue button { flex: none; margin: 0; padding: 3px 10px; border: 1px solid #5a4a2c; border-radius: 6px;
+                       background: #3a2f1c; color: #ffd98a; font-size: 12px; cursor: pointer; }
+  .read-issue button:hover { background: #4a3c22; color: #fff0cc; }
   .dock button:focus-visible { outline: none; }
   .dock button:focus-visible .screen { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #11151a, 0 0 0 6px #eef3f8; }
   @media (max-width: 560px) { .dock { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -481,6 +497,7 @@
           <div class="bg"></div><div class="photo"></div><div class="pattern"></div><div class="overlay"></div><img class="text" alt="">
           <img id="preview" class="frame" alt="Emulated TC22 display" width="320" height="240" hidden>
           <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
+          <div class="read-mark" id="read-mark" hidden></div>
         </div>
         <img src="/station.webp" alt="" id="station-plain">
         <img src="/station-cord.webp" alt="" id="station-cord" class="cord" hidden>
@@ -503,8 +520,12 @@
       <div class="library" id="library" role="list" aria-labelledby="library-heading"></div>
     </section>
     <section>
-      <h2>Text colors</h2>
+      <div class="pattern-head">
+        <h2>Text colors</h2>
+        <span id="read-status" class="read-status" role="status" hidden></span>
+      </div>
       <div id="colors"></div>
+      <div id="read-issues" class="read-issues" hidden></div>
     </section>
     <section>
       <h2>Background</h2>
@@ -1057,6 +1078,7 @@
     const order = stateIds.map((_, index) => (currentState + index) % stateIds.length);
     const index = order.find(i => layers[i]?.key !== key);
     if (index !== undefined) return () => renderLayer(index, key);
+    if (readCheck.revision !== revision || readCheck.key !== key) return checkReadability;
     const thumb = defaultTheme && thumbWanted();  // library pictures last, when nothing else is waiting
     return thumb ? () => renderThumb(thumb) : null;
   }
@@ -1084,6 +1106,149 @@
     syncButtons();
     paint();
     if (old) URL.revokeObjectURL(old);
+  }
+
+  // ---- Readability: is each text color clear against the background behind it? ----
+  // The text layers are the firmware's own text with real transparency, and /backdrop is the
+  // background exactly as the station shows it, so every text pixel can be measured against what
+  // surrounds it. The measure is WCAG contrast; a text color is judged by its worst tenth.
+  let readCheck = {revision: -1, key: null, issues: []};
+  const LINEAR = Float32Array.from({length: 256}, (_, v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const luminance = (r, g, b) => 0.2126 * LINEAR[r] + 0.7152 * LINEAR[g] + 0.0722 * LINEAR[b];
+  const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const rgbOf = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+  const READ_OK = 3, READ_LOST = 2, READ_TARGET = 4.5;
+  const worstTenth = (values) => values.sort((a, b) => a - b)[Math.floor(values.length * 0.1)];
+
+  async function pixelsOf(source) {
+    const bitmap = await createImageBitmap(source instanceof Blob ? source : await (await fetch(source)).blob());
+    const canvas = Object.assign(document.createElement("canvas"), {width: 320, height: 240});
+    const g = canvas.getContext("2d", {willReadFrequently: true});
+    g.drawImage(bitmap, 0, 0, 320, 240);
+    bitmap.close();
+    return g.getImageData(0, 0, 320, 240).data;
+  }
+
+  async function checkReadability() {
+    const rev = revision, key = JSON.stringify(colors());
+    let issues = [];
+    try {
+      const back = await pixelsOf(await send("/backdrop", settings()));
+      const texts = await Promise.all(layers.map(layer => layer?.url && layer.key === key ? pixelsOf(layer.url) : null));
+      issues = readability(back, texts, JSON.parse(key));
+    } catch {}
+    readCheck = {revision: rev, key, issues};
+    showReadability();
+  }
+
+  function readability(back, texts, textColors) {
+    const W = 320, H = 240, R = 2;
+    // What surrounds each pixel: the background's luminance averaged over 5 × 5 pixels.
+    const lum = new Float32Array(W * H), across = new Float32Array(W * H), around = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) lum[i] = luminance(back[4 * i], back[4 * i + 1], back[4 * i + 2]);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0, n = 0;
+      for (let d = -R; d <= R; d++) if (x + d >= 0 && x + d < W) { sum += lum[y * W + x + d]; n++; }
+      across[y * W + x] = sum / n;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0, n = 0;
+      for (let d = -R; d <= R; d++) if (y + d >= 0 && y + d < H) { sum += across[(y + d) * W + x]; n++; }
+      around[y * W + x] = sum / n;
+    }
+    const slots = Object.entries(textColors).map(([name, hex]) => ({name, hex, rgb: rgbOf(hex), all: [], worst: null}));
+    texts.forEach((data, index) => {
+      if (!data) return;
+      const found = slots.map(() => ({behind: [], box: [W, H, 0, 0]}));
+      for (let i = 0; i < W * H; i++) {
+        if (data[4 * i + 3] < 200) continue;  // edges of letters: their color is the least certain
+        const r = data[4 * i], g = data[4 * i + 1], b = data[4 * i + 2];
+        slots.forEach((slot, k) => {
+          const [sr, sg, sb] = slot.rgb;
+          if (Math.max(Math.abs(r - sr), Math.abs(g - sg), Math.abs(b - sb)) > 12) return;  // another color, or a picture
+          const f = found[k], x = i % W, y = (i / W) | 0;
+          f.behind.push(around[i]);
+          f.box = [Math.min(f.box[0], x), Math.min(f.box[1], y), Math.max(f.box[2], x), Math.max(f.box[3], y)];
+        });
+      }
+      found.forEach(({behind, box}, k) => {
+        if (behind.length < 24) return;  // too little of this color here to judge
+        const slot = slots[k], own = luminance(...slot.rgb);
+        const ratio = worstTenth(behind.map(l => contrast(own, l)));
+        for (let j = 0; j < behind.length; j += Math.ceil(behind.length / 600)) slot.all.push(behind[j]);
+        if (!slot.worst || ratio < slot.worst.ratio) slot.worst = {state: index, ratio, box};
+      });
+    });
+    return slots.filter(slot => slot.worst && slot.worst.ratio < READ_OK).map(slot => ({
+      name: slot.name, hex: slot.hex, ...slot.worst, fix: readableColor(slot.hex, slot.all),
+    })).sort((a, b) => a.ratio - b.ratio);
+  }
+
+  // The nearest color that reads clearly on all of this text's backgrounds: the color mixed toward
+  // black or toward white, as little as will do (mixing keeps its hue, and a near-white stays
+  // neutral). If no mix reads clearly, the one that reads best.
+  function readableColor(hex, behind) {
+    const rgb = rgbOf(hex);
+    const mix = (t, to) => rgb.map(v => Math.round(v + (to - v) * t));
+    const score = color => worstTenth(behind.map(b => contrast(luminance(...color), b)));
+    let best = {color: rgb, ratio: score(rgb)};
+    for (let step = 1; step <= 100; step++) {
+      for (const color of [mix(step / 100, 0), mix(step / 100, 255)]) {
+        const ratio = score(color);
+        if (ratio >= READ_TARGET) return toHex(color);
+        if (ratio > best.ratio) best = {color, ratio};
+      }
+    }
+    return toHex(best.color);
+  }
+  const toHex = rgb => "#" + rgb.map(v => v.toString(16).padStart(2, "0")).join("");
+
+  function showReadability() {
+    const {issues} = readCheck, label = name => descriptions[name]?.[0] || name;
+    const status = byId("read-status");
+    status.hidden = false;
+    status.classList.toggle("warn", issues.length > 0);
+    status.textContent = issues.length ? `⚠ ${issues.length === 1 ? "1 color" : `${issues.length} colors`} hard to read` : "✓ Easy to read";
+    const list = byId("read-issues");
+    list.hidden = !issues.length;
+    list.replaceChildren(...issues.map(issue => {
+      const row = Object.assign(document.createElement("div"), {className: "read-issue"});
+      row.innerHTML = `<span class="sw"></span><span class="what"></span><button type="button">Fix</button>`;
+      row.querySelector(".sw").style.setProperty("--value", issue.hex);
+      const how = issue.ratio < READ_LOST ? "almost disappears" : "is hard to read";
+      const what = /text$/i.test(label(issue.name)) ? label(issue.name) : `${label(issue.name)} text`;  // not "Subtext text"
+      row.querySelector(".what").textContent = `${what} ${how} on the ${stateNames[issue.state]} screen`;
+      row.title = `Contrast ${issue.ratio.toFixed(1)} : 1 against what's behind it; 3 : 1 or more reads clearly. Click to see it.`;
+      const fix = row.querySelector("button");
+      fix.title = `Change ${label(issue.name)} to ${issue.fix.toUpperCase()}, the nearest shade of it that reads clearly`;
+      fix.addEventListener("click", event => {
+        event.stopPropagation();
+        controls[issue.name].value = issue.fix;
+        readCheck.issues = readCheck.issues.filter(other => other !== issue);
+        showReadability();
+        update();
+      });
+      row.addEventListener("click", () => { selectState(issue.state); markIssue(issue); });
+      row.addEventListener("pointerenter", () => { if (issue.state === currentState) markIssue(issue); });
+      row.addEventListener("pointerleave", () => markIssue(null));
+      return row;
+    }));
+    byId("states").querySelectorAll("button").forEach((tab, index) => {
+      const hard = issues.filter(issue => issue.state === index);
+      tab.classList.toggle("hard", hard.length > 0);
+      tab.title = hard.length ? `Some text is hard to read on this screen` : "";
+    });
+  }
+  let markTimer = 0;
+  function markIssue(issue) {
+    const mark = byId("read-mark");
+    clearTimeout(markTimer);
+    mark.hidden = !issue;
+    if (!issue) return;
+    const [x0, y0, x1, y1] = issue.box, pad = 3;
+    Object.assign(mark.style, {left: `${(x0 - pad) / 3.2}%`, top: `${(y0 - pad) / 2.4}%`,
+                               width: `${(x1 - x0 + 1 + 2 * pad) / 3.2}%`, height: `${(y1 - y0 + 1 + 2 * pad) / 2.4}%`});
+    markTimer = setTimeout(() => { mark.hidden = true; }, 2500);
   }
 
   async function renderLayer(index, key) {

@@ -1132,6 +1132,7 @@ class PatternTests(unittest.TestCase):
                 editor.apply_edits(self.base, self.edits(overlay=overlay))
 
 
+
 class FakeDisk:
     """Stands in for Win32Disk, recording every call."""
 
