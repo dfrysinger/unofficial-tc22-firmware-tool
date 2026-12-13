@@ -138,6 +138,7 @@
   .read-status { font-size: 12px; color: #7f8d99; }
   .read-status.warn { color: #f5b94a; }
   .read-issues { display: grid; gap: 4px; margin-top: 12px; }
+  .match { margin-top: 8px; padding: 2px 6px; color: #9de8fa; font-size: 12px; }
   .read-issue { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border-radius: 8px;
                 background: #2a2216; color: #e8d9bd; font-size: 12.5px; line-height: 1.3; cursor: pointer; }
   .read-issue:hover { background: #33291a; }
@@ -560,6 +561,8 @@
       </div>
       <div id="colors"></div>
       <div id="read-issues" class="read-issues" hidden></div>
+      <button id="match-photo" type="button" class="quiet match" hidden
+              title="Text colors taken from the photo, each made to read clearly against it. Press again for another mix.">Match photo</button>
     </section>
     <section>
       <h2>Background</h2>
@@ -1233,7 +1236,9 @@
     showReadability();
   }
 
-  function readability(back, texts, textColors) {
+  // Each text color's pixels on every screen, with the background's brightness around each one:
+  // per color, its worst screen ({state, ratio, box}) and samples of what is behind it (all).
+  function measure(back, texts, textColors) {
     const W = 320, H = 240, R = 2;
     // What surrounds each pixel: the background's luminance averaged over 5 × 5 pixels.
     const lum = new Float32Array(W * H), across = new Float32Array(W * H), around = new Float32Array(W * H);
@@ -1271,8 +1276,15 @@
         if (!slot.worst || ratio < slot.worst.ratio) slot.worst = {state: index, ratio, box};
       });
     });
+    return slots;
+  }
+  function readability(back, texts, textColors) {
+    const slots = measure(back, texts, textColors);
+    measure.behind = Object.fromEntries(slots.map(slot => [slot.name, slot.all]));
     return slots.filter(slot => slot.worst && slot.worst.ratio < READ_OK).map(slot => ({
       name: slot.name, hex: slot.hex, ...slot.worst, fix: readableColor(slot.hex, slot.all),
+    })).map(issue => ({  // fixable: some shade of it reads clearly (not so when it's light in places and dark in others behind it)
+      ...issue, fixable: worstTenth(measure.behind[issue.name].map(l => contrast(luminance(...rgbOf(issue.fix)), l))) >= READ_OK,
     })).sort((a, b) => a.ratio - b.ratio);
   }
 
@@ -1312,9 +1324,20 @@
       row.querySelector(".what").textContent = `${what} ${how} on the ${stateNames[issue.state]} screen`;
       row.title = `Contrast ${issue.ratio.toFixed(1)} : 1 against what's behind it; 3 : 1 or more reads clearly. Click to see it.`;
       const fix = row.querySelector("button");
-      fix.title = `Change ${label(issue.name)} to ${issue.fix.toUpperCase()}, the nearest shade of it that reads clearly`;
+      // When no shade of the color reads clearly over a photo, darkening the photo is what helps.
+      const darken = !issue.fixable && kind === "photo" && fx.darken < 90;
+      fix.textContent = darken ? "Darken photo" : "Fix";
+      fix.title = darken
+        ? `No color reads clearly here: the photo is light in places and dark in others behind ${label(issue.name)}. This darkens the photo (Darken, under Filters).`
+        : `Change ${label(issue.name)} to ${issue.fix.toUpperCase()}, the nearest shade of it that reads clearly`;
       fix.addEventListener("click", event => {
         event.stopPropagation();
+        if (darken) {
+          fx.darken = Math.min(90, fx.darken + 20);
+          showFilters();
+          update();
+          return;
+        }
         controls[issue.name].value = issue.fix;
         readCheck.issues = readCheck.issues.filter(other => other !== issue);
         showReadability();
@@ -1519,6 +1542,7 @@
       tab.tabIndex = selected ? 0 : -1;
     });
     byId("photo-options").hidden = kind !== "photo";
+    byId("match-photo").hidden = kind !== "photo";
     byId("solid-row").hidden = kind !== "solid";
     solidPicker.draw(true);
     byId("gradient-options").hidden = kind !== "linear" && kind !== "radial";
@@ -3080,6 +3104,88 @@
     return theme;
   }
   byId("surprise").addEventListener("click", () => useTheme({id: "surprise", name: "a surprise theme", theme: surpriseTheme()}));
+
+  // ---- Match photo: text colors from the photo's own colors, each made to read clearly ----
+  // The photo's main colors come from the background as the station shows it (filters and all), by
+  // k-means. Work gets a soft tint of the commonest color, Sleep and Shutdown the two most vivid,
+  // Subtext a muted tint; each is then mixed toward white or black (readableColor) as far as it
+  // takes against what is behind that text on every screen. Pressing again rotates the vivid colors.
+  const distance = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  function mainColors(back, k = 8) {
+    const points = [];
+    for (let i = 0; i < 320 * 240; i += 7) points.push([back[4 * i], back[4 * i + 1], back[4 * i + 2]]);
+    let centers = [pick(points)];
+    while (centers.length < k) {  // k-means++: each new center far from those so far
+      const far = points.map(point => Math.min(...centers.map(center => distance(point, center))));
+      let left = Math.random() * far.reduce((a, b) => a + b, 0);
+      centers.push(points[far.findIndex(value => (left -= value) <= 0)] || pick(points));
+    }
+    let groups = [];
+    for (let round = 0; round < 8; round++) {
+      groups = centers.map(() => []);
+      for (const point of points) {
+        let best = 0, nearest = Infinity;
+        centers.forEach((center, j) => { const d = distance(point, center); if (d < nearest) { nearest = d; best = j; } });
+        groups[best].push(point);
+      }
+      centers = groups.map((group, j) => group.length ? [0, 1, 2].map(c => group.reduce((sum, point) => sum + point[c], 0) / group.length) : centers[j]);
+    }
+    return centers.map((center, j) => ({rgb: center.map(Math.round), share: groups[j].length / points.length}))
+      .filter(color => color.share > 0.01);
+  }
+  function toHsl([r, g, b]) {
+    [r, g, b] = [r / 255, g / 255, b / 255];
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    const h = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return [(h + 360) % 360, 100 * s, 100 * l];
+  }
+  let matchTurn = 0;
+  async function matchPhoto() {
+    const button = byId("match-photo");
+    button.disabled = true;
+    try {
+      // Where each text color is: the firmware's text layers for the current colors.
+      for (let i = 0; i < 60 && !layers.every(layer => layer?.url && layer.key === JSON.stringify(colors())); i++) {
+        schedule(0);
+        await new Promise(done => setTimeout(done, 200));
+      }
+      const key = JSON.stringify(colors());
+      const back = await pixelsOf(await send("/backdrop", settings()));
+      const texts = await Promise.all(layers.map(layer => layer?.url && layer.key === key ? pixelsOf(layer.url) : null));
+      const slots = measure(back, texts, JSON.parse(key));
+      const everywhere = [];
+      for (let i = 0; i < 320 * 240; i += 11) everywhere.push(luminance(back[4 * i], back[4 * i + 1], back[4 * i + 2]));
+      const behind = name => { const all = slots.find(slot => slot.name === name)?.all; return all?.length ? all : everywhere; };
+      const tones = mainColors(back).map(color => ({...color, hsl: toHsl(color.rgb)}));
+      const main = tones.reduce((a, b) => b.share > a.share ? b : a).hsl;
+      const vivid = tones.filter(t => t.hsl[1] > 20 && t.hsl[2] > 8 && t.hsl[2] < 92)
+        .sort((a, b) => b.hsl[1] * (0.3 + b.share) - a.hsl[1] * (0.3 + a.share)).map(t => t.hsl);
+      const turn = matchTurn++;
+      const first = vivid.length ? vivid[turn % vivid.length] : [(main[0] + 150 + 40 * turn) % 360, 70, 50];
+      const second = vivid.length > 1 ? vivid[(turn + 1) % vivid.length] : [(first[0] + 150) % 360, first[1], first[2]];
+      const light = everywhere.reduce((a, b) => a + b, 0) / everywhere.length < 0.3;  // light text on a dark photo
+      const L = light ? {work: 95, accent: 76, info: 85} : {work: 12, accent: 28, info: 26};
+      const wanted = {
+        work: hsl(main[0], Math.min(main[1], 35), L.work),
+        sleep: hsl(first[0], Math.max(first[1], 55), L.accent),
+        shutdown: hsl(second[0], Math.max(second[1], 55), L.accent),
+        info: hsl(main[0], Math.min(main[1], 25), L.info),
+      };
+      const reads = (hex, lums) => worstTenth(lums.map(l => contrast(luminance(...rgbOf(hex)), l))) >= READ_TARGET;
+      // A color no shade of which reads clearly is left to the readability check, which offers Darken photo.
+      for (const [name, hex] of Object.entries(wanted)) {
+        const lums = behind(name);
+        controls[name].value = reads(hex, [...lums]) ? hex : readableColor(hex, lums);
+      }
+      update();
+    } catch (error) {
+      status(`Couldn't match the photo: ${error.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  byId("match-photo").addEventListener("click", matchPhoto);
 
   // ---- Theme gallery: share images in the project's themes/ folder on GitHub ----
   // The app goes online only here, once Browse is opened: GitHub's list of that folder, then each
