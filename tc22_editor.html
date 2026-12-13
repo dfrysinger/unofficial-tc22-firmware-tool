@@ -531,6 +531,7 @@
       <div class="library-head">
         <h2 id="library-heading">Themes</h2>
         <span class="lib-actions">
+          <button id="surprise" type="button" class="quiet" title="A random theme with colors that go together and text that reads clearly. Press again for another.">Surprise me</button>
           <button id="add-theme" type="button" class="quiet" title="Keep the current theme as a new theme in your library">+ New</button>
           <button id="browse-themes" type="button" class="quiet" title="Themes other people made, from the gallery on GitHub. The app goes online only when you open this.">Browse</button>
           <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file or a share image someone sent you. It's added to your library and used.">Import</button>
@@ -2845,6 +2846,74 @@
     });
     input.addEventListener("blur", () => finish(true));
   }
+
+  // ---- Surprise me: a random theme whose colors go together and whose text reads clearly ----
+  // Hues come from one color-wheel scheme around a random base; the background is dark (now and
+  // then light) and the text the opposite. Each text color is then mixed toward white or black as
+  // far as it takes to reach READ_TARGET against every color the background can show, pattern
+  // included, so the readability check passes. Using it is like picking a theme: unsaved changes
+  // are asked about first, and pressing again replaces an untouched surprise without asking.
+  const rand = (low, high) => low + Math.random() * (high - low);
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+  function hsl(h, s, l) {
+    h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+    const a = s * Math.min(l, 1 - l), k = n => (n + h / 30) % 12;
+    return toHex([0, 8, 4].map(n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))))));
+  }
+  // The pattern's color over a background color, as the server blends it.
+  function blended(back, front, blend, opacity) {
+    const b = rgbOf(back), f = rgbOf(front), o = opacity / 100;
+    const mixed = b.map((v, i) => blend === "screen" ? 255 - (255 - v) * (255 - f[i]) / 255
+      : blend === "multiply" ? v * f[i] / 255 : f[i]);
+    return toHex(b.map((v, i) => Math.round(v + (mixed[i] - v) * o)));
+  }
+  function surpriseTheme() {
+    const base = rand(0, 360);
+    const scheme = pick([[0, 30, -30], [0, 180, 30], [0, 150, 210], [0, 120, 240], [0, 40, 80]]);
+    const hue = i => base + scheme[i % scheme.length] + rand(-8, 8);
+    const light = Math.random() < 0.15;
+    const fill = pick(["solid", "linear", "linear", "radial", "radial"]);
+    const count = fill !== "solid" && Math.random() < 0.3 ? 3 : 2;
+    const [near, far] = light ? [rand(84, 94), rand(66, 78)] : [rand(16, 32), rand(2, 9)];
+    // HSL lightness says little about brightness (a green is far brighter than a blue of the same
+    // lightness), so each color is then held to a luminance that leaves the text room to stand out.
+    const keep = hex => {
+      const rgb = rgbOf(hex), limit = light ? 0.6 : 0.06;
+      for (let t = 0; t <= 1; t += 0.02) {
+        const mixed = rgb.map(v => Math.round(v + ((light ? 255 : 0) - v) * t));
+        if (light ? luminance(...mixed) >= limit : luminance(...mixed) <= limit) return toHex(mixed);
+      }
+      return light ? "#ffffff" : "#000000";
+    };
+    const olive = h => ((h % 360) + 360) % 360 >= 35 && ((h % 360) + 360) % 360 <= 85 ? h + 60 : h;  // dark yellow is mud
+    const stops = Array.from({length: count}, (_, i) => ({
+      color: keep(hsl(light ? hue(i) : olive(hue(i)), light ? rand(25, 60) : rand(45, 90), near + (far - near) * i / (count - 1))),
+      position: Math.round(100 * i / (count - 1)),
+    }));
+    const theme = {background: "color", fill, solid: stops[0].color, stops,
+                   angle: pick([180, 180, 135, 225, 90, 160, 200]), center: [50, pick([40, 50, 50, 60])]};
+    const back = fill === "solid" ? [theme.solid] : stops.map(stop => stop.color);
+    if (Math.random() < 0.55) {
+      const kind = pick(PATTERNS)[0], field = FIELD_PATTERNS.includes(kind);
+      const pat = {on: true, kind, opacity: Math.round(rand(8, 22)), size: Math.round(field ? rand(10, 24) : rand(6, 20)),
+                   color: light ? hsl(hue(1), rand(35, 60), rand(28, 42)) : hsl(hue(1), rand(65, 95), rand(58, 74)),
+                   rotation: field ? 0 : pick([0, 0, 0, 15, 30, 45, -30])};
+      if (Math.random() < 0.5) pat.blend = light ? "multiply" : "screen";
+      if (Math.random() < 0.3) Object.assign(pat, {tilt: Math.round(rand(55, 80)), fade: 35, surface: pick(["floor", "floor", "both"])});
+      theme.pattern = pat;
+      back.push(...back.map(color => blended(color, pat.color, pat.blend || "normal", pat.opacity)));
+    }
+    const behind = back.map(color => luminance(...rgbOf(color)));
+    const text = light
+      ? {work: hsl(base, rand(30, 50), rand(8, 14)), sleep: hsl(hue(1), rand(60, 85), rand(24, 32)),
+         shutdown: hsl(hue(2), rand(65, 90), rand(26, 34)), info: hsl(base, rand(15, 30), rand(24, 32))}
+      : {work: hsl(base, rand(20, 45), rand(94, 97)), sleep: hsl(hue(1), rand(70, 95), rand(72, 82)),
+         shutdown: hsl(hue(2), rand(75, 95), rand(70, 80)), info: hsl(base, rand(15, 35), rand(80, 87))};
+    const reads = hex => worstTenth(behind.map(b => contrast(luminance(...rgbOf(hex)), b))) >= READ_TARGET;
+    theme.colors = Object.fromEntries(Object.entries(text).map(([name, hex]) => [name, reads(hex) ? hex : readableColor(hex, behind)]));
+    return theme;
+  }
+  byId("surprise").addEventListener("click", () => useTheme({id: "surprise", name: "a surprise theme", theme: surpriseTheme()}));
 
   // ---- Theme gallery: share images in the project's themes/ folder on GitHub ----
   // The app goes online only here, once Browse is opened: GitHub's list of that folder, then each
