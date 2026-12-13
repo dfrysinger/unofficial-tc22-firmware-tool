@@ -136,10 +136,11 @@ def pattern_alpha(kind, size, weight=1):
 
 
 FOCAL = 120  # the perspective camera's focal length: the horizon reaches the screen's top at 45°
-# Past 90° the camera looks up and the horizon drops toward the screen's bottom. Without the
-# reflection, past MAX_TILT the floor would be gone below it; with it the camera can look on up
-# at the reflected floor overhead, to just short of straight up (which is the flat pattern again).
-MAX_TILT, MAX_TILT_REFLECTED = 133, 179
+# Past 90° the camera looks up and the horizon drops toward the screen's bottom. A floor (or a
+# ceiling) alone would be gone past MAX_TILT; with both the camera can look on up at the ceiling,
+# to just short of straight up (which is the flat pattern again).
+MAX_TILT, MAX_TILT_BOTH = 133, 179
+SURFACES = ("floor", "ceiling", "both")  # a ceiling is the floor seen upside down
 
 
 @functools.lru_cache(maxsize=8)
@@ -261,14 +262,15 @@ def pattern_overlay(pattern):
 
     rotation = number(pattern.get("rotation", 0), -180, 180, "pattern rotation")
     weight = size_in(pattern.get("weight", 1), 1, 16, "pattern line weight")
-    mirror = pattern.get("mirror", False)
-    if not isinstance(mirror, bool):
-        raise ValueError("pattern mirror must be true or false")
-    tilt = number(pattern.get("tilt", 0), 0, MAX_TILT_REFLECTED if mirror else MAX_TILT, "pattern tilt")
-    fade = number(pattern.get("fade", 35), 0, 100, "pattern fade")
+    surface = pattern.get("surface", "floor")
+    if surface not in SURFACES:
+        raise ValueError("pattern surface must be floor, ceiling or both")
+    tilt = number(pattern.get("tilt", 0), 0, MAX_TILT_BOTH if surface == "both" else MAX_TILT, "pattern tilt")
+    fade = number(pattern.get("fade", 35), 0, 100, "pattern fog")
     if tilt:
         layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
-        layer.putalpha(Image.frombytes("L", SIZE, floor_alpha(pattern["kind"], size, rotation, tilt, fade / 100, mirror, weight)))
+        alpha = Image.frombytes("L", SIZE, floor_alpha(pattern["kind"], size, rotation, tilt, fade / 100, surface == "both", weight))
+        layer.putalpha(alpha.transpose(Image.Transpose.FLIP_TOP_BOTTOM) if surface == "ceiling" else alpha)
         return faded(layer, opacity)
     if pattern["kind"] in FIELD_PATTERNS:
         layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))

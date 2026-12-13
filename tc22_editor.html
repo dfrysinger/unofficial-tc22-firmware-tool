@@ -9,6 +9,8 @@
      controls on the right, and the actions along the bottom. */
   :root { color-scheme: dark; font: 14px system-ui, -apple-system, sans-serif; background: #11151a; color: #eef3f8; }
   body { margin: 0; }
+  /* While something is being dragged nothing else is under the pointer: no hovers, no handlers. */
+  html.dragging body * { pointer-events: none !important; }
   /* An app, not a page: nothing is selectable or draggable except the text in text fields. */
   body { -webkit-user-select: none; user-select: none; }
   input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
@@ -294,11 +296,13 @@
   .persp-pad > .bg, .persp-pad > .photo, .persp-pad > .pattern, .persp-pad > .overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
   .persp-hint { position: absolute; left: 6px; bottom: 5px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / 55%);
                 color: #c9d4ea; font-size: 11px; pointer-events: none; }
-  .persp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 8px; }
+  .persp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.62fr); align-items: center; gap: 6px; margin-top: 8px; }
+  .persp-row .seg { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+  .persp-row .seg button { padding: 4px 0; font-size: 12px; }
+  .persp-row .seg [aria-checked="true"] { background: #2a3442; color: #eef3f8; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
   .persp-reset { display: block; margin-top: 8px; }
   .persp-drawer .link { padding: 0; border: 0; background: none; color: #9de8fa; font: inherit; font-size: 12px; cursor: pointer; }
   .persp-drawer .link:hover { text-decoration: underline; }
-  .persp-mirror { display: flex; align-items: center; gap: 8px; color: #c9d4ea; font-size: 12px; }
   .pattern-head h2 { margin: 0; }
   .toggle { position: relative; flex: none; width: 38px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 11px;
             background: #2c3744; cursor: pointer; }
@@ -567,10 +571,12 @@
               <span class="persp-hint">Drag ↕ to tilt, ↔ to turn</span>
             </div>
             <div class="persp-row">
-              <span id="persp-fade"></span>
-              <label class="persp-mirror"><span id="persp-mirror-label">Reflection</span>
-                <button class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="persp-mirror-label" id="persp-mirror"></button>
-              </label>
+              <div class="seg" id="persp-surface" role="radiogroup" aria-label="Pattern on the">
+                <button type="button" role="radio" data-surface="floor">Floor</button>
+                <button type="button" role="radio" data-surface="ceiling">Ceiling</button>
+                <button type="button" role="radio" data-surface="both">Both</button>
+              </div>
+              <span id="persp-fade" title="Fades the pattern out toward the horizon"></span>
             </div>
             <button id="persp-flat" class="link persp-reset" type="button">Reset to flat and straight</button>
           </div>
@@ -659,11 +665,11 @@
   let firmwareVersion = "";
   let kind = "photo";  // background: photo, solid, linear or radial
   let center = [50, 50], angle = 180;
-  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, rotation: 0, tilt: 0, fade: 35, mirror: false,
+  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, rotation: 0, tilt: 0, fade: 35, surface: "floor",
                    weight: 1, blend: "normal"};
   // Newer settings go in a theme only when they are used, so older themes stay as they were.
   const perspective = () => ({
-    ...pattern.tilt ? {tilt: pattern.tilt, fade: pattern.fade, mirror: pattern.mirror} : {},
+    ...pattern.tilt ? {tilt: pattern.tilt, fade: pattern.fade, surface: pattern.surface} : {},
     ...pattern.weight !== 1 ? {weight: pattern.weight} : {},
     ...pattern.blend !== "normal" ? {blend: pattern.blend} : {},
   });
@@ -781,9 +787,10 @@
   // down (floor_alpha in tc22_editor.py: keep the two in step).
   // Tilt runs past straight ahead (90°) to look up, which lowers the horizon to near the bottom.
   // Keep in step with MAX_TILT and MAX_TILT_REFLECTED in tc22_editor.py.
-  const FOCAL = 120, maxTilt = mirror => mirror ? 179 : 133, floors = new Map();
-  function patternFloor(name, size, color, rotation, tilt, fade, mirror, weight = 1) {
-    const key = [name, size, color, rotation, tilt, fade, mirror, weight].join(":");
+  const FOCAL = 120, maxTilt = surface => surface === "both" ? 179 : 133, floors = new Map();
+  function patternFloor(name, size, color, rotation, tilt, fade, surface, weight = 1) {
+    const key = [name, size, color, rotation, tilt, fade, surface, weight].join(":");
+    const mirror = surface === "both";
     if (floors.has(key)) return floors.get(key);
     const width = 320, height = 240, field = FIELD_PATTERNS.includes(name);
     const tile = field ? null : tileAlpha(name, size, weight);
@@ -838,6 +845,10 @@
         }
         pixels.data[(row * width + column) * 4 + 3] = Math.round(255 * strength * ((1 - blend) * total + blend * mean));
       }
+    }
+    if (surface === "ceiling") {  // the floor upside down
+      const rows = new Uint8ClampedArray(pixels.data), stride = width * 4;
+      for (let row = 0; row < height; row++) pixels.data.set(rows.subarray((height - 1 - row) * stride, (height - row) * stride), row * stride);
     }
     context.putImageData(pixels, 0, 0);
     const floor = {url: canvas.toDataURL(), width, height, field: true};
@@ -930,7 +941,7 @@
     Object.assign(get("photo").style, photoLayerCss(scale));
     const pat = get("pattern"), over = get("overlay");
     const tile = upto !== "photo" && pattern.on && (pattern.tilt
-      ? patternFloor(pattern.kind, pattern.size, patternColor.value, pattern.rotation, pattern.tilt, pattern.fade / 100, pattern.mirror,
+      ? patternFloor(pattern.kind, pattern.size, patternColor.value, pattern.rotation, pattern.tilt, pattern.fade / 100, pattern.surface,
                      pattern.weight)
       : FIELD_PATTERNS.includes(pattern.kind)
       ? patternField(pattern.kind, pattern.size, patternColor.value, pattern.rotation, 320, 240, pattern.weight)
@@ -1336,12 +1347,39 @@
     return Math.round(Math.min(100, Math.max(0, (event.clientX - box.left) / box.width * 100)));
   }
 
+  // One drag at a time, page-wide. The element pressed gets every move and the release wherever
+  // the pointer wanders, and nothing else reacts until the button comes up: pointer events are off
+  // for everything else meanwhile, and moves are stopped before any other handler sees them.
+  // WebKit can lose a capture or a release, so a move with no button held ends the drag too (as a
+  // cancel: it was no click).
+  var dragging = null;  // var: drags are set up in several places above and below
+  function drag(event, move, end = () => {}) {
+    dragging?.finish({type: "pointercancel"});
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+    document.documentElement.classList.add("dragging");
+    document.body.style.cursor = getComputedStyle(event.target).cursor;
+    dragging = {move, finish(e) {
+      dragging = null;
+      document.documentElement.classList.remove("dragging");
+      document.body.style.cursor = "";
+      end(e);
+    }};
+  }
+  for (const type of ["pointermove", "pointerup", "pointercancel"]) {
+    document.addEventListener(type, e => {
+      if (!dragging) return;
+      e.stopPropagation();
+      if (type !== "pointermove") dragging.finish(e);
+      else if (e.buttons & 1) dragging.move(e);
+      else dragging.finish({type: "pointercancel"});
+    }, true);
+  }
+
   // Drag along the line to move; drag well above or below it to remove (when more than two).
   function dragStop(event, stop, added = false) {
     event.preventDefault();
     const marker = markerFor.get(stop);
     selectStop(stop, true);
-    marker.setPointerCapture(event.pointerId);
     let moved = false, leaving = false;
     const wasOpen = !byId("stop-pop").hidden && popStop === stop;
     if (!wasOpen) closePicker();
@@ -1358,16 +1396,11 @@
       update();
     };
     const end = e => {
-      marker.removeEventListener("pointermove", move);
-      marker.removeEventListener("pointerup", end);
-      marker.removeEventListener("pointercancel", end);
       marker.classList.remove("leaving");
       if (leaving && e.type === "pointerup") removeStop(stop);
       else if (!moved && !added && e.type === "pointerup") wasOpen ? closePicker() : openPicker(stop);  // a click toggles
     };
-    marker.addEventListener("pointermove", move);
-    marker.addEventListener("pointerup", end);
-    marker.addEventListener("pointercancel", end);
+    drag(event, move, end);
   }
 
   function keyStop(event, stop) {
@@ -1475,22 +1508,14 @@
   byId("sv").addEventListener("pointerdown", event => {
     event.preventDefault();
     const sv = byId("sv");
-    sv.setPointerCapture(event.pointerId);
     const pick = e => {
       const box = sv.getBoundingClientRect();
       hsv[1] = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
       hsv[2] = 1 - Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
       setPickedColor();
     };
-    const end = () => {
-      sv.removeEventListener("pointermove", pick);
-      sv.removeEventListener("pointerup", end);
-      sv.removeEventListener("pointercancel", end);
-    };
     pick(event);
-    sv.addEventListener("pointermove", pick);
-    sv.addEventListener("pointerup", end);
-    sv.addEventListener("pointercancel", end);
+    drag(event, pick);
   });
   byId("hue").addEventListener("input", () => { hsv[0] = Number(byId("hue").value); setPickedColor(); });
   byId("hex").addEventListener("input", () => {
@@ -1536,22 +1561,14 @@
     const apply = () => { solid.value = hsvToHex(hsv); draw(); update(); };
     sv.addEventListener("pointerdown", event => {
       event.preventDefault();
-      sv.setPointerCapture(event.pointerId);
       const pick = e => {
         const box = sv.getBoundingClientRect();
         hsv[1] = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
         hsv[2] = 1 - Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
         apply();
       };
-      const end = () => {
-        sv.removeEventListener("pointermove", pick);
-        sv.removeEventListener("pointerup", end);
-        sv.removeEventListener("pointercancel", end);
-      };
       pick(event);
-      sv.addEventListener("pointermove", pick);
-      sv.addEventListener("pointerup", end);
-      sv.addEventListener("pointercancel", end);
+      drag(event, pick);
     });
     hue.addEventListener("input", () => { hsv[0] = Number(hue.value); apply(); });
     hex.addEventListener("input", () => {
@@ -1607,16 +1624,8 @@
   picker.addEventListener("pointerdown", event => {
     event.preventDefault();
     picker.focus({preventScroll: true});
-    picker.setPointerCapture(event.pointerId);
     pickAt(event);
-    const end = () => {
-      picker.removeEventListener("pointermove", pickAt);
-      picker.removeEventListener("pointerup", end);
-      picker.removeEventListener("pointercancel", end);
-    };
-    picker.addEventListener("pointermove", pickAt);
-    picker.addEventListener("pointerup", end);
-    picker.addEventListener("pointercancel", end);
+    drag(event, pickAt);
   });
   // Arrow keys stop on the middle lines (or a 45° mark) rather than stepping past them.
   function nudge(value, step, mark) {
@@ -1712,26 +1721,20 @@
       event.preventDefault();
       const startX = event.clientX, start = get();
       let scrubbing = false;
-      root.setPointerCapture(event.pointerId);
       const move = moved => {
         const dx = moved.clientX - startX;
         if (!scrubbing && Math.abs(dx) < 3) return;
         if (!scrubbing) { scrubbing = true; closeNumPop(); document.body.classList.add("scrubbing"); }
         field.apply(start + dx * speed * (moved.shiftKey ? 10 : 1));
       };
-      const end = () => {
-        root.removeEventListener("pointermove", move);
-        root.removeEventListener("pointerup", end);
-        root.removeEventListener("pointercancel", end);
+      const end = e => {
         document.body.classList.remove("scrubbing");
-        if (scrubbing) return;
+        if (scrubbing || e.type !== "pointerup") return;
         input.focus({preventScroll: true});
         input.select();
         open();
       };
-      root.addEventListener("pointermove", move);
-      root.addEventListener("pointerup", end);
-      root.addEventListener("pointercancel", end);
+      drag(event, move, end);
     });
     input.addEventListener("focus", () => { if (openField !== field) open(); });
     input.addEventListener("input", () => {
@@ -1856,16 +1859,8 @@
     box.addEventListener("pointerdown", event => {
       event.preventDefault();
       box.focus({preventScroll: true});
-      box.setPointerCapture(event.pointerId);
       placeAt(event);
-      const end = () => {
-        box.removeEventListener("pointermove", placeAt);
-        box.removeEventListener("pointerup", end);
-        box.removeEventListener("pointercancel", end);
-      };
-      box.addEventListener("pointermove", placeAt);
-      box.addEventListener("pointerup", end);
-      box.addEventListener("pointercancel", end);
+      drag(event, placeAt);
     });
     box.addEventListener("keydown", event => {
       const keys = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
@@ -1952,22 +1947,22 @@
 
   // ---- Perspective: the pattern as a floor, seen by a tilted camera ----
   var perspFields = [  // var: showPattern() may run before this line does
-    numField(byId("persp-fade"), {label: "Fade", unit: "%", min: 0, max: 100, speed: 0.5,
+    numField(byId("persp-fade"), {label: "Fog", unit: "%", min: 0, max: 100, speed: 0.5,
       get: () => pattern.fade, set: value => { pattern.fade = value; update(); }}),
   ];
   const perspPad = byId("persp-pad"), perspPop = byId("persp-pop");
   function showPerspective() {
     const view = [pattern.tilt ? `Tilt ${pattern.tilt}°` : "Flat"];
     if (pattern.rotation) view.push(`Turn ${pattern.rotation}°`);
-    if (pattern.tilt && pattern.mirror) view.push("Mirror");
+    if (pattern.tilt && pattern.surface !== "floor") view.push(pattern.surface === "both" ? "Both" : "Ceiling");
     byId("persp-value").textContent = byId("persp-value").title = view.join(" · ");
-    byId("persp-mirror").setAttribute("aria-checked", String(pattern.mirror));
+    for (const button of byId("persp-surface").children) button.setAttribute("aria-checked", String(button.dataset.surface === pattern.surface));
     perspFields?.forEach(field => field.refresh());
     const pad = byId("persp-pad");
     if (!byId("persp-pop").hidden) paintLayers(pad, pad.clientWidth / 320, "pattern");
   }
   function setView(tilt, rotation) {
-    tilt = Math.min(maxTilt(pattern.mirror), Math.max(0, Math.round(tilt)));
+    tilt = Math.min(maxTilt(pattern.surface), Math.max(0, Math.round(tilt)));
     rotation = ((Math.round(rotation) + 180) % 360 + 360) % 360 - 180;
     if (tilt === pattern.tilt && rotation === pattern.rotation) return;
     Object.assign(pattern, {tilt, rotation});
@@ -1984,21 +1979,10 @@
   byId("persp").addEventListener("click", () => { openPerspective(perspPop.hidden); saveState(); });
   perspPad.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
-    perspPad.setPointerCapture(event.pointerId);
     perspPad.focus({preventScroll: true});
     const start = {x: event.clientX, y: event.clientY, tilt: pattern.tilt, rotation: pattern.rotation};
-    const move = e => {
-      if (!(e.buttons & 1)) return end();  // WebKit can lose the release; hovering must not tilt
-      setView(start.tilt - (e.clientY - start.y) / 2, start.rotation + (e.clientX - start.x) / 2);
-    };
-    function end() {
-      perspPad.removeEventListener("pointermove", move);
-      perspPad.removeEventListener("pointerup", end);
-      perspPad.removeEventListener("pointercancel", end);
-    }
-    perspPad.addEventListener("pointermove", move);
-    perspPad.addEventListener("pointerup", end);
-    perspPad.addEventListener("pointercancel", end);
+    const up = pattern.surface === "ceiling" ? -1 : 1;  // the ceiling is the floor flipped: so is the drag
+    drag(event, e => setView(start.tilt - up * (e.clientY - start.y) / 2, start.rotation + (e.clientX - start.x) / 2));
   });
   perspPad.addEventListener("keydown", event => {
     const step = event.shiftKey ? 10 : 1;
@@ -2007,9 +1991,11 @@
     event.preventDefault();
     setView(pattern.tilt + moves[0], pattern.rotation + moves[1]);
   });
-  byId("persp-mirror").addEventListener("click", () => {
-    pattern.mirror = !pattern.mirror;
-    pattern.tilt = Math.min(pattern.tilt, maxTilt(pattern.mirror));  // no floor left to see past it
+  byId("persp-surface").addEventListener("click", event => {
+    const surface = event.target.closest("[data-surface]")?.dataset.surface;
+    if (!surface || surface === pattern.surface) return;
+    pattern.surface = surface;
+    pattern.tilt = Math.min(pattern.tilt, maxTilt(surface));  // past it there'd be nothing left to see
     update();
   });
   byId("persp-flat").addEventListener("click", () => setView(0, 0));
@@ -2759,8 +2745,9 @@
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
       if (inRange(p.size, 2, 64)) pattern.size = Math.round(p.size);
       pattern.rotation = inRange(p.rotation, -180, 180) ? Math.round(p.rotation) : 0;
-      pattern.mirror = p.mirror === true;
-      pattern.tilt = inRange(p.tilt, 0, maxTilt(pattern.mirror)) ? Math.round(p.tilt) : 0;
+      // Themes saved before the ceiling came in say "mirror" for both.
+      pattern.surface = ["floor", "ceiling", "both"].includes(p.surface) ? p.surface : p.mirror === true ? "both" : "floor";
+      pattern.tilt = inRange(p.tilt, 0, maxTilt(pattern.surface)) ? Math.round(p.tilt) : 0;
       pattern.fade = inRange(p.fade, 0, 100) ? Math.round(p.fade) : 35;
       pattern.weight = inRange(p.weight, 1, 16) ? Math.round(p.weight) : 1;
       pattern.blend = BLENDS.some(([name]) => name === p.blend) ? p.blend : "normal";

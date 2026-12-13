@@ -25,6 +25,11 @@ import tc22_replay_image as replay
 from tc22_layout import clean_image
 
 
+def editor_image():
+    from PIL import Image
+    return Image
+
+
 class LayoutTests(unittest.TestCase):
     def test_public_replay_cli_needs_no_capture(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1034,14 +1039,14 @@ class PatternTests(unittest.TestCase):
 
     def test_tilted_floor_recedes_to_a_horizon(self):
         flat = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16})
-        self.assertEqual(flat.tobytes(), editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 0, "mirror": True}).tobytes())
+        self.assertEqual(flat.tobytes(), editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 0, "surface": "both"}).tobytes())
         floor = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 75}).getchannel("A")
         horizon = 120 - round(editor.FOCAL / math.tan(math.radians(75)))  # row 88
         sky = floor.crop((0, 0, 320, horizon - 1)).getextrema()
         ground = floor.crop((0, 200, 320, 240)).getextrema()
         self.assertEqual(sky, (0, 0))  # nothing above the horizon
         self.assertEqual(ground[1], 255)  # crisp lines up close
-        mirrored = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 75, "mirror": True}).getchannel("A")
+        mirrored = editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 75, "surface": "both"}).getchannel("A")
         self.assertEqual(mirrored.getpixel((100, 2 * horizon - 230)), mirrored.getpixel((100, 229)))  # sky mirrors the floor
         self.assertGreater(mirrored.crop((0, 0, 320, 40)).getextrema()[1], 100)
 
@@ -1056,9 +1061,16 @@ class PatternTests(unittest.TestCase):
         # Past the plain floor's limit only the reflection shows: it fills the screen, fading near
         # the horizon below the screen instead of vanishing.
         alpha = editor.pattern_overlay({"kind": "checker", "opacity": 100, "size": 32, "tilt": 160, "fade": 35,
-                                        "mirror": True}).getchannel("A")
+                                        "surface": "both"}).getchannel("A")
         self.assertEqual(alpha.crop((0, 0, 320, 40)).getextrema(), (0, 255))
         self.assertEqual(editor.pattern_overlay({"kind": "grid", "opacity": 100, "size": 16, "tilt": 133}).getchannel("A").crop((0, 200, 320, 240)).getextrema()[1] > 0, True)
+
+    def test_a_ceiling_is_the_floor_upside_down(self):
+        settings = {"kind": "diagonal", "opacity": 100, "size": 16, "tilt": 70, "rotation": 20}
+        floor = editor.pattern_overlay(settings).getchannel("A")
+        ceiling = editor.pattern_overlay({**settings, "surface": "ceiling"}).getchannel("A")
+        self.assertEqual(ceiling.tobytes(), floor.transpose(editor_image().Transpose.FLIP_TOP_BOTTOM).tobytes())
+        self.assertEqual(ceiling.crop((0, 200, 320, 240)).getextrema(), (0, 0))  # nothing below the horizon
 
     def test_thick_waves_keep_their_thickness(self):
         # Each column crosses the wave once per tile; a stroke `weight` thick across the line
@@ -1078,7 +1090,7 @@ class PatternTests(unittest.TestCase):
         self.assertLess(near_horizon(100), near_horizon(0) / 2)
 
     def test_bad_perspective_is_refused(self):
-        for bad in ({"tilt": 134}, {"tilt": 180, "mirror": True}, {"tilt": -1}, {"fade": 101}, {"mirror": "yes"}):
+        for bad in ({"tilt": 134}, {"tilt": 180, "surface": "both"}, {"tilt": -1}, {"fade": 101}, {"surface": "wall"}, {"tilt": 140, "surface": "ceiling"}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 editor.pattern_overlay({"kind": "grid", "opacity": 50, "size": 16, "tilt": 40, **bad})
 
