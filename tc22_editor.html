@@ -114,7 +114,6 @@
   .screen > .pattern { image-rendering: pixelated; }
   .screen, .persp-pad { isolation: isolate; }  /* the pattern blends with the screen's own layers only */
   .screen > .text { image-rendering: pixelated; }
-  .screen > .text.blend { mix-blend-mode: screen; }  /* light text drawn on black: "screen" drops the black */
   .screen > .frame { image-rendering: pixelated; }
   .busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 55%);
           opacity: 0; pointer-events: none; transition: opacity 120ms; }
@@ -282,11 +281,10 @@
                  border-radius: 6px; background: #17212c; cursor: pointer; }
   .blend-field:hover { border-color: #3a4757; background: #1b2633; }
   .blend-field .k, .blend-field .chev { position: relative; z-index: 1; pointer-events: none; }
-  .blend-field .chev { margin-left: auto; }
   .blend-field:focus-within { border-color: #9de8fa; }
-  .blend-field .k { flex: none; padding: 0 6px 0 9px; color: #93a1ae; font-size: 12px; }
-  .blend-field .chev { flex: none; margin-right: 10px; color: #6f7d8a; transform: rotate(90deg); pointer-events: none; }
-  .blend-field select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 26px 0 48px; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
+  .blend-field .k { flex: none; padding: 0 4px 0 9px; color: #93a1ae; font-size: 12px; }
+  .blend-field .chev { flex: none; margin: 0 8px 0 auto; color: #6f7d8a; transform: rotate(90deg); pointer-events: none; }
+  .blend-field select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 18px 0 44px; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: none;
                   color: #eef3f8; font: inherit; font-size: 13px; cursor: pointer; }
   .blend-field select option { background: #1b2530; }
   .persp { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 10px 0 9px; border: 1px solid #2a3442;
@@ -418,6 +416,7 @@
   .startup { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
              justify-content: center; gap: 18px; background: #11151a; color: #bfccd7; font-size: 15px; }
   .startup[hidden] { display: none; }
+  .startup small { margin-top: -10px; color: #6f7d8a; font-size: 13px; }
   /* No firmware yet: one big drop target. */
   .drop-view { width: min(640px, calc(100% - 48px)); margin: auto; padding: 24px 0; }
   .dropzone { display: grid; justify-items: center; gap: 8px; padding: 64px 24px; text-align: center; cursor: pointer;
@@ -431,8 +430,6 @@
   .dropzone input { position: absolute; opacity: 0; pointer-events: none; }
   .dropzone:focus-within { outline: 2px solid #9de8fa; outline-offset: 3px; }
   .drop-icon { font-size: 34px; color: #9de8fa; line-height: 1; }
-  .checking { display: flex; align-items: center; gap: 12px; margin-top: 16px; color: #bfccd7; }
-  .checking .spinner { width: 28px; height: 28px; --ring: 3px; }
   .error { color: #ffadad; }
   .error:empty { display: none; }
   .dialog { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
@@ -450,7 +447,8 @@
   .dialog dd { margin: 2px 0 0; color: #bfccd7; }
   .dialog h2 { margin: 0 0 14px; font-size: 17px; letter-spacing: 0; text-transform: none; color: #eef3f8; }
 </style>
-<div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
+<div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span>
+  <small id="loading-detail"></small></div>
 <div class="app">
 <header id="top" hidden>
   <div class="brand">
@@ -472,8 +470,6 @@
     <small>The firmware zip as downloaded, the .bin inside it, or a theme (.gbn). Get firmware from
       <a href="https://geeboon.com/en/sys-pd/63.html" target="_blank" rel="noopener">Geeboon's TC22 download page</a>.</small>
   </label>
-  <div class="checking" id="checking" hidden><div class="spinner"></div><span>Checking the firmware… builds this editor
-    hasn't seen before take up to 20 seconds.</span></div>
   <p id="drop-error" class="error" role="alert"></p>
   <button id="cancel-change" type="button" class="quiet" hidden>Back to the editor</button>
 </section>
@@ -999,7 +995,6 @@
     paintLayers(screen, screen.clientWidth / 320);
     const layer = layers[index];
     text.hidden = !layer?.url;
-    text.classList.toggle("blend", !layer?.matte);
     if (layer?.url && text.getAttribute("src") !== layer.url) text.src = layer.url;
     screen.classList.toggle("pending", !layer?.url);
   }
@@ -1091,22 +1086,16 @@
     if (old) URL.revokeObjectURL(old);
   }
 
-  const isDark = hex => {
-    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
-  };
-
   async function renderLayer(index, key) {
     const old = layers[index]?.url;
-    // Light text drawn on black is laid over the background with "screen" blending, which drops
-    // the black: one render. That can only lighten, so dark text (a light theme) instead comes
-    // back with real transparency (matte), which takes the firmware a second render.
+    // The firmware's text and icons with real transparency (matte): drawn on black and on white,
+    // two renders, so they sit on the background solid, as the station draws them. ("Screen"
+    // blending one render on black only suits white: colored text and icons came out see-through.)
     const textColors = JSON.parse(key);
-    const matte = Object.values(textColors).some(isDark);
     const edits = {colors: textColors, image: null, backgroundFill: {kind: "solid", color: "#000000"},
-                   pattern: null, overlay: null, state: stateIds[index], matte};
+                   pattern: null, overlay: null, state: stateIds[index], matte: true};
     try {
-      layers[index] = {key, matte, url: URL.createObjectURL(await send("/preview", edits))};
+      layers[index] = {key, url: URL.createObjectURL(await send("/preview", edits))};
     } catch {
       layers[index] = {key, url: null};
     }
@@ -2323,8 +2312,7 @@
     const file = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name);
     if (isTheme(name)) openTheme(file);
     else if (/\.png$/i.test(name)) sharedTheme(file).then(shared => shared && openTheme(file, shared));
-    else if (!byId("drop-view").hidden) chooseFirmware(file);
-    else { showDrop(true); chooseFirmware(file); }
+    else chooseFirmware(file);
     return true;
   };
   const picture = (value, limit) => value && typeof value === "object" && typeof value.data === "string"
@@ -2832,9 +2820,21 @@
     byId("loading").hidden = true;
     showEditor(false);
     byId("cancel-change").hidden = !canCancel;
-    byId("checking").hidden = true;
-    byId("dropzone").hidden = false;
   }
+
+  // The one wait screen: starting up, opening the firmware chosen last time, or checking a new one.
+  // A new firmware reloads the page, and the message carries across so the wait reads as one.
+  function wait(message, detail = "") {
+    byId("loading-text").textContent = message;
+    byId("loading-detail").textContent = detail;
+    byId("loading").hidden = false;
+    sessionStorage.setItem("tc22-wait", JSON.stringify([message, detail]));
+  }
+  try {
+    const [message, detail] = JSON.parse(sessionStorage.getItem("tc22-wait")) || [];
+    if (message) { byId("loading-text").textContent = message; byId("loading-detail").textContent = detail || ""; }
+  } catch {}
+  sessionStorage.removeItem("tc22-wait");
 
   const isFirmware = name => /\.(zip|bin|gbn)$/i.test(name);
   async function chooseFirmware(file) {
@@ -2844,17 +2844,18 @@
       byId("drop-error").textContent = "Choose the firmware download (.zip), a .bin firmware file, or a .gbn theme.";
       return;
     }
-    byId("dropzone").hidden = true;
-    byId("checking").hidden = false;
+    const fromEditor = byId("drop-view").hidden;
+    wait(`Checking ${file.name}…`, "A build this editor hasn't seen before takes up to 20 seconds.");
     try {
       const data = await file.arrayBuffer();
       await loadFirmware(data, file.name);
       await imageStore("readwrite", store => store.put({data, name: file.name}, "firmware")).catch(() => {});
       saveState();
+      wait(`Opening ${file.name}…`);
       location.reload();
     } catch (error) {
-      byId("checking").hidden = true;
-      byId("dropzone").hidden = false;
+      sessionStorage.removeItem("tc22-wait");
+      showDrop(fromEditor);  // say why, with the way back to the editor if there is one
       byId("drop-error").textContent = error.message;
     }
   }
@@ -2889,8 +2890,7 @@
     const shared = !isTheme(file.name) && await sharedTheme(file);
     if (shared) openTheme(file, shared);  // a share image: the theme inside it, not a photo
     else if (isTheme(file.name)) openTheme(file);
-    else if (!byId("drop-view").hidden) chooseFirmware(file);
-    else if (isFirmware(file.name)) { showDrop(true); chooseFirmware(file); }
+    else if (!byId("drop-view").hidden || isFirmware(file.name)) chooseFirmware(file);
     else if (/^image\//.test(file.type) && onOverlayCard(event)) useOverlay(file);
     else if (/^image\//.test(file.type)) { selectKind("photo"); usePhoto(file); }
   });
@@ -3173,7 +3173,7 @@
         const saved = await imageStore("readonly", store => store.get("firmware")).catch(() => null);
         initial = null;
         if (saved?.data && saved.name) {
-          byId("loading-text").textContent = `Opening ${saved.name}…`;
+          wait(`Opening ${saved.name}…`);
           try { initial = await loadFirmware(saved.data, saved.name); } catch {}
         }
       }
@@ -3181,6 +3181,7 @@
         await startEditor(initial);
         await firstPreview();  // otherwise the empty preview frame flashes its own spinner
         byId("loading").hidden = true;
+        sessionStorage.removeItem("tc22-wait");
       } else showDrop(false);
     } catch (error) {
       showDrop(false);
