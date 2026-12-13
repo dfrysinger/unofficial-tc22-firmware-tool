@@ -357,7 +357,7 @@
   .actions { flex-wrap: wrap; gap: 10px 14px; }
   .actions .station { flex: 1; min-width: 200px; }
   .actions.sending .quiet, .actions.sending #download { display: none; }  /* nothing else to do mid-send */
-  #save-theme { margin-left: auto; }
+  #share { margin-left: auto; }
   .station { margin: 0; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
   .station:empty { display: none; }
   .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; transform: translateY(-1px); }
@@ -472,8 +472,8 @@
         <h2 id="library-heading">Themes</h2>
         <span class="lib-actions">
           <button id="add-theme" type="button" class="quiet" title="Keep the current theme as a new theme in your library">+ New</button>
-          <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file someone shared with you. It's added to your library and used.">Import</button>
-          <input id="theme-file" type="file" accept=".tc22theme" hidden>
+          <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file or a share image someone sent you. It's added to your library and used.">Import</button>
+          <input id="theme-file" type="file" accept=".tc22theme,.png" hidden>
         </span>
       </div>
       <div class="library" id="library" role="list" aria-labelledby="library-heading"></div>
@@ -591,6 +591,7 @@
 <footer id="actions" class="actions" hidden>
   <p id="station" class="station" role="status"></p>
   <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
+  <button id="share" type="button" class="secondary" title="Save a picture of this theme on the station to post anywhere. The theme is inside the picture: drop it into this app (or Import it) to use it.">Share image</button>
   <button id="save-theme" type="button" class="secondary" title="Save the current theme as a .tc22theme file to share or keep. It works with any firmware version.">Save theme file</button>
   <button id="download" type="button" class="secondary" disabled title="Save the firmware with this theme, to send to the station later">Save firmware</button>
   <button id="send" type="button" class="primary" disabled>Send to station</button>
@@ -2142,20 +2143,157 @@
     photo: image ? {data: image, name: imageName, type: imageType} : null,
     overlay: overlay.image ? {data: overlay.image, name: overlay.imageName} : null,
   });
-  byId("save-theme").addEventListener("click", () => {
-    const theme = {format: THEME_FORMAT, version: 1, ...themeSettings(), pictures: currentPictures()};
-    const active = library.items.find(item => item.id === activeTheme.id && isActive(item));
+  // The theme being worked on, saved edits or not.
+  const themeName = () => library.items.find(item => item.id === activeTheme.id)?.name || "My TC22 theme";
+  const themeFile = () => ({format: THEME_FORMAT, version: 1, name: themeName(), ...themeSettings(), pictures: currentPictures()});
+  function saveAs(blob, extension) {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(theme)], {type: "application/octet-stream"}));
-    link.download = `${(active?.name || "My TC22 theme").replace(/[\\/:*?"<>|]+/g, "-")}.tc22theme`;
+    link.href = URL.createObjectURL(blob);
+    link.download = `${themeName().replace(/[\\/:*?"<>|]+/g, "-")}${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  byId("save-theme").addEventListener("click", () => {
+    saveAs(new Blob([JSON.stringify(themeFile())], {type: "application/octet-stream"}), ".tc22theme");
+  });
+
+  // ---- Share image: the theme on the station, with the theme file inside the PNG ----
+  // Stored as a standard iTXt text chunk, keyword "tc22theme". Sites that re-encode pictures drop
+  // it; sending the file itself (Discord, email, a GitHub issue) keeps it.
+  const CARD_KEYWORD = "tc22theme";
+  const CRC_TABLE = Array.from({length: 256}, (_, n) => {
+    for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+    return n >>> 0;
+  });
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+  const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+  function pngChunks(bytes) {  // [{type, start, end}] of each chunk's data, or null if not a PNG
+    if (bytes.length < 8 || PNG_SIGNATURE.some((v, i) => bytes[i] !== v)) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), chunks = [];
+    for (let at = 8; at + 12 <= bytes.length;) {
+      const length = view.getUint32(at), type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+      if (at + 12 + length > bytes.length) break;
+      chunks.push({type, at, start: at + 8, end: at + 8 + length});
+      at += 12 + length;
+      if (type === "IEND") break;
+    }
+    return chunks;
+  }
+  function pngWithText(png, keyword, text) {
+    const encoder = new TextEncoder();
+    // keyword, NUL, not compressed, method 0, no language, NUL, no translated keyword, NUL, text
+    const data = new Uint8Array([...encoder.encode(keyword), 0, 0, 0, 0, 0, ...encoder.encode(text)]);
+    const chunk = new Uint8Array(12 + data.length), view = new DataView(chunk.buffer);
+    view.setUint32(0, data.length);
+    chunk.set(encoder.encode("iTXt"), 4);
+    chunk.set(data, 8);
+    view.setUint32(8 + data.length, crc32(chunk.subarray(4, 8 + data.length)));
+    const end = pngChunks(png).find(c => c.type === "IEND").at;
+    return new Blob([png.subarray(0, end), chunk, png.subarray(end)], {type: "image/png"});
+  }
+  // The theme inside a share image, or null for any other file.
+  async function sharedTheme(file) {
+    if (file.size > 40 * 1024 * 1024 || !/\.png$/i.test(file.name) && file.type !== "image/png") return null;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const decoder = new TextDecoder();
+    for (const {type, start, end} of pngChunks(bytes) || []) {
+      if (type !== "iTXt") continue;
+      const data = bytes.subarray(start, end), nul = data.indexOf(0);
+      if (decoder.decode(data.subarray(0, nul)) !== CARD_KEYWORD || data[nul + 1] !== 0) continue;
+      let at = data.indexOf(0, nul + 3);  // past the language tag
+      at = data.indexOf(0, at + 1);  // past the translated keyword
+      try { return JSON.parse(decoder.decode(data.subarray(at + 1))); } catch { return null; }
+    }
+    return null;
+  }
+
+  const loadImage = async src => { const img = new Image(); img.src = src; await img.decode(); return img; };
+  // 1200 x 1000: the name, the station showing the Work screen, and all six screens below.
+  async function drawCard(name, frames) {
+    const canvas = Object.assign(document.createElement("canvas"), {width: 1200, height: 1000});
+    const g = canvas.getContext("2d"), font = getComputedStyle(document.body).fontFamily;
+    const back = g.createRadialGradient(600, 430, 40, 600, 430, 760);
+    back.addColorStop(0, "#1d2631");
+    back.addColorStop(1, "#0c1014");
+    g.fillStyle = back;
+    g.fillRect(0, 0, 1200, 1000);
+    g.fillStyle = "#eef3f8";
+    g.font = `700 44px ${font}`;
+    g.fillText(name, 64, 88, 1072);
+    g.fillStyle = "#93a1ae";
+    g.font = `400 20px ${font}`;
+    g.fillText("A theme for the TC22 soldering station", 64, 124);
+    g.imageSmoothingQuality = "high";
+    const art = {x: 100, y: 150, w: 1000, h: 1000 * 891 / 1600};
+    g.drawImage(frames[0], art.x + 0.119 * art.w, art.y + 0.2162 * art.h, 0.4683 * art.w, 0.6353 * art.h);
+    const station = await loadImage(document.querySelector(".station-art > img:not(.cord)").src);
+    g.save();
+    Object.assign(g, {shadowColor: "rgb(0 0 0 / 55%)", shadowBlur: 40, shadowOffsetY: 30});
+    g.drawImage(station, art.x, art.y, art.w, art.h);
+    g.restore();
+    frames.forEach((frame, i) => {
+      const x = 56 + i * 184, y = 748, w = 168, h = 126;
+      g.save();
+      g.beginPath();
+      g.roundRect(x, y, w, h, 8);
+      g.clip();
+      g.drawImage(frame, x, y, w, h);
+      g.restore();
+      g.strokeStyle = "#222b35";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.roundRect(x, y, w, h, 8);
+      g.stroke();
+      g.fillStyle = "#93a1ae";
+      g.font = `400 17px ${font}`;
+      g.textAlign = "center";
+      g.fillText(stateNames[i], x + w / 2, y + h + 28);
+      g.textAlign = "start";
+    });
+    g.fillStyle = "#6f7d8a";
+    g.font = `400 16px ${font}`;
+    g.textAlign = "center";
+    g.fillText("Made with Unofficial TC22 Firmware Tool · drop this picture into the app to use the theme", 600, 955);
+    g.textAlign = "start";
+    return canvas;
+  }
+  // Every screen as the firmware draws it, then the card with the theme inside.
+  async function makeShareCard(progress = () => {}) {
+    const frames = [];
+    for (let i = 0; i < stateIds.length; i++) {
+      progress(i);
+      frames.push(await createImageBitmap(await send("/preview", {...settings(), state: stateIds[i]})));
+    }
+    const name = themeName();
+    const canvas = await drawCard(name, frames);
+    const png = new Uint8Array(await (await new Promise(done => canvas.toBlob(done, "image/png"))).arrayBuffer());
+    return pngWithText(png, CARD_KEYWORD, JSON.stringify(themeFile()));
+  }
+  byId("share").addEventListener("click", async () => {
+    const button = byId("share"), label = button.textContent;
+    button.disabled = true;
+    try {
+      saveAs(await makeShareCard(i => { button.textContent = `Drawing ${i + 1} of ${stateIds.length}…`; }), ".png");
+    } catch (error) {
+      status(`Couldn't make the share image: ${error.message}`);
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
   });
   byId("open-theme").addEventListener("click", () => byId("theme-file").click());
-  byId("theme-file").addEventListener("change", () => {
+  byId("theme-file").addEventListener("change", async () => {
     const file = byId("theme-file").files[0];
     byId("theme-file").value = "";
-    if (file) openTheme(file);
+    if (!file) return;
+    if (isTheme(file.name)) return openTheme(file);
+    const shared = await sharedTheme(file);
+    if (shared) openTheme(file, shared);
+    else status(`"${file.name}" is a picture without a theme inside. Share images made by this app have one.`);
   });
   const isTheme = name => /\.tc22theme$/i.test(name);
   // The Mac and Windows apps call this with a file that was double-clicked or opened with
@@ -2165,6 +2303,7 @@
     if (!byId("loading").hidden) return false;
     const file = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name);
     if (isTheme(name)) openTheme(file);
+    else if (/\.png$/i.test(name)) sharedTheme(file).then(shared => shared && openTheme(file, shared));
     else if (!byId("drop-view").hidden) chooseFirmware(file);
     else { showDrop(true); chooseFirmware(file); }
     return true;
@@ -2480,20 +2619,24 @@
 
   // Opening a theme before any firmware is chosen: it is stored where the editor keeps its
   // own settings and the page reloads, so it goes through the same checks as a saved session.
-  async function openTheme(file) {
-    let theme;
+  async function openTheme(file, shared = null) {
+    let theme = shared;
     try {
-      if (file.size > 20 * 1024 * 1024) throw new Error();
-      theme = JSON.parse(await file.text());
+      if (!theme && file.size > 20 * 1024 * 1024) throw new Error();
+      theme ??= JSON.parse(await file.text());
       if (!theme || theme.format !== THEME_FORMAT || theme.version !== 1) throw new Error();
     } catch {
       status(`"${file.name}" isn't a TC22 theme file this editor can open.`);
       return;
     }
-    const {format, version, pictures, ...settings} = theme;
+    const {format, version, pictures, name, ...settings} = theme;
     const photoFile = picture(pictures?.photo, THEME_LIMITS.photo) ? pictures.photo : null;
     const overlayFile = picture(pictures?.overlay, THEME_LIMITS.overlay) ? pictures.overlay : null;
-    const entry = newEntry(file.name.replace(/\.tc22theme$/i, ""), settings, {photo: photoFile, overlay: overlayFile});
+    // A theme file is named by its file name (renaming the file renames the theme); a share image
+    // by the name inside it, since chat apps rename pictures ("image (1).png").
+    const stored = typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : "";
+    const title = (shared && stored) || file.name.replace(/\.(tc22theme|png)$/i, "") || stored || "Shared theme";
+    const entry = newEntry(title, settings, {photo: photoFile, overlay: overlayFile});
     if (restored) {  // the editor is open: add it to the library and use it now
       addToLibrary(entry);
       await useTheme(entry);
@@ -2691,12 +2834,14 @@
   addEventListener("dragleave", event => {
     if (!event.relatedTarget) dropTargets.forEach(id => byId(id).classList.remove("over"));
   });
-  addEventListener("drop", event => {
+  addEventListener("drop", async event => {
     event.preventDefault();
     dropTargets.forEach(id => byId(id).classList.remove("over"));
     const file = event.dataTransfer.files[0];
     if (!file || !byId("loading").hidden) return;
-    if (isTheme(file.name)) openTheme(file);
+    const shared = !isTheme(file.name) && await sharedTheme(file);
+    if (shared) openTheme(file, shared);  // a share image: the theme inside it, not a photo
+    else if (isTheme(file.name)) openTheme(file);
     else if (!byId("drop-view").hidden) chooseFirmware(file);
     else if (isFirmware(file.name)) { showDrop(true); chooseFirmware(file); }
     else if (/^image\//.test(file.type) && onOverlayCard(event)) useOverlay(file);
