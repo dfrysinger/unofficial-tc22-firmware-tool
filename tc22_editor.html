@@ -251,6 +251,12 @@
   .lib-actions { display: flex; gap: 2px; margin-right: -6px; }
   .lib-actions .quiet { padding: 2px 6px; font-size: 12px; color: #9de8fa; }
   .lib-actions .quiet:hover { color: #c9f4ff; }
+  /* Like a card's Save: there only while there's something to save. */
+  .save-new { margin: 0 4px 0 2px; padding: 2px 10px; border: 0; border-radius: 11px; background: #9de8fa; color: #06202a;
+              font: 600 11px system-ui; cursor: pointer; align-self: center; }
+  .save-new:hover { background: #c9f4ff; }
+  .save-new:focus-visible { outline: 2px solid #eef3f8; outline-offset: 2px; }
+  .save-new[hidden], .lib-del[hidden] { display: none; }
   /* Text colors: four swatches across, name and hex under each; the longer description is the tooltip. */
   #colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   #colors div.color { display: flex; flex-direction: column; gap: 6px; margin: 0; }
@@ -546,7 +552,7 @@
         <h2 id="library-heading">Themes</h2>
         <span class="lib-actions">
           <button id="surprise" type="button" class="quiet" title="A random theme with colors that go together and text that reads clearly. Press again for another.">Surprise me</button>
-          <button id="add-theme" type="button" class="quiet" title="Keep the current theme as a new theme in your library">+ New</button>
+          <button id="add-theme" type="button" class="save-new" hidden title="Save your changes as a new theme, leaving the theme you started from as it was">Save new</button>
           <button id="browse-themes" type="button" class="quiet" title="Themes other people made, from the gallery on GitHub. The app goes online only when you open this.">Browse</button>
           <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file or a share image someone sent you. It's added to your library and used.">Import</button>
           <input id="theme-file" type="file" accept=".tc22theme,.png" hidden>
@@ -1310,9 +1316,9 @@
   function showReadability() {
     const {issues} = readCheck, label = name => descriptions[name]?.[0] || name;
     const status = byId("read-status");
-    status.hidden = false;
-    status.classList.toggle("warn", issues.length > 0);
-    status.textContent = issues.length ? `⚠ ${issues.length === 1 ? "1 color" : `${issues.length} colors`} hard to read` : "✓ Easy to read";
+    status.hidden = !issues.length;  // only a problem is worth a word
+    status.classList.add("warn");
+    status.textContent = `⚠ ${issues.length === 1 ? "1 color" : `${issues.length} colors`} hard to read`;
     const list = byId("read-issues");
     list.hidden = !issues.length;
     list.replaceChildren(...issues.map(issue => {
@@ -2704,7 +2710,9 @@
     && value.data.length <= limit && /^[A-Za-z0-9+/]+=*$/.test(value.data);
 
   // ---- Theme library ----
-  // A row of themes: presets to start from, themes you added, and shared files you opened.
+  // A row of themes: the built-in ones to start from (yours to change or delete; the gallery has
+  // them all, in themes/), themes you saved, and shared files you opened. Original, the firmware's
+  // own theme, can't be changed or deleted.
   // Each card's picture is the Work screen as the firmware draws that theme, rendered when
   // the editor is otherwise idle and kept per firmware version. Stored in IndexedDB.
   const THEME_PRESETS = [
@@ -2729,6 +2737,8 @@
       pattern: {on: true, kind: "diagonal", opacity: 10, size: 6, color: "#8a7a5c"}}],
     ["Original", {}, "preset-original"],  // the firmware's own theme, always last
   ];
+  const ORIGINAL = "preset-original";
+  const isOriginal = item => item?.id === ORIGINAL;
   const library = {items: [], loaded: null};
   let defaultTheme = null;  // the firmware's own theme, which every theme starts from
   let activeTheme = {id: null, snapshot: null};
@@ -2741,15 +2751,9 @@
       else {  // first run: start with the presets
         library.items = THEME_PRESETS.map(([name, theme, id], index) => ({...newEntry(name, theme), id: id || `preset-${index}`}));
       }
-      // The firmware's own theme sits at the end (libraries started before kept it first).
-      const original = library.items.findIndex(item => item.id === "preset-original" || (item.id === "preset-0" && item.name === "Original"));
-      if (original >= 0) library.items.push(...library.items.splice(original, 1));
-      // Presets can't be changed, so a preset card always holds the current built-in theme (and
-      // draws a new picture when that changes).
-      for (const item of library.items.filter(isPreset)) {
-        const preset = THEME_PRESETS.find(([name]) => name === item.name);
-        if (preset && JSON.stringify(item.theme) !== JSON.stringify(preset[1])) Object.assign(item, {theme: preset[1], thumb: null});
-      }
+      // The firmware's own theme sits at the end (libraries started before kept it first, as preset-0).
+      const original = library.items.findIndex(item => item.id === ORIGINAL || (item.id === "preset-0" && item.name === "Original"));
+      if (original >= 0) library.items.push(Object.assign(library.items.splice(original, 1)[0], {id: ORIGINAL, theme: {}}));
       saveLibrary();
     });
     return library.loaded;
@@ -2776,11 +2780,17 @@
       card.classList.toggle("active", mine && !changed);
       card.classList.toggle("edited", mine && changed);
       card.querySelector(".lib-apply").setAttribute("aria-pressed", String(mine && !changed));
-      // Changes to a theme of your own can be saved into it; a preset's go to a new theme (+ New).
-      card.querySelector(".lib-save").hidden = !(mine && changed && !isPreset({id: card.dataset.id}));
+      // Changes can be saved into the theme they started from (Save), or as a new one (Save new,
+      // above the row). Original stays the firmware's own: it has only Save new, and no Delete.
+      const original = isOriginal({id: card.dataset.id});
+      card.querySelector(".lib-save").hidden = !(mine && changed && !original);
       const name = card.querySelector(".lib-name").textContent, remove = card.querySelector(".lib-del");
+      remove.hidden = original && !(mine && changed);
       remove.title = remove.ariaLabel = mine && changed ? `Undo your changes to ${name}` : `Delete ${name}`;
     });
+    // Save new also keeps a theme that isn't in the library at all, such as an untouched surprise.
+    const outside = !library.items.some(item => item.id === activeTheme.id) && themeSnapshot() !== JSON.stringify([defaultTheme, 0, 0]);
+    byId("add-theme").hidden = !unsavedWork() && !outside;
   }
 
   function saveInto(item) {
@@ -2798,18 +2808,29 @@
     const snapshot = themeSnapshot();
     return activeTheme.snapshot !== snapshot && snapshot !== JSON.stringify([defaultTheme, 0, 0]);
   }
-  const isPreset = item => item.id.startsWith("preset-");
   const nextThemeName = () => {
     const mine = library.items.filter(item => /^My theme \d+$/.test(item.name)).map(item => Number(item.name.slice(9)));
     return `My theme ${Math.max(0, ...mine) + 1}`;
   };
+  // The current theme as a new library theme, first in the row and the one now in use. Named
+  // after the theme it started from (not Original, which is every theme's start).
+  function saveNew() {
+    const base = library.items.find(item => item.id === activeTheme.id);
+    const entry = newEntry(base && !isOriginal(base) ? `${base.name} (edited)` : nextThemeName(), themeSettings(), currentPictures());
+    library.items.unshift(entry);
+    activeTheme = {id: entry.id, snapshot: themeSnapshot()};
+    saveLibrary();
+    saveState();
+    byId("library").scrollLeft = 0;
+    return entry;
+  }
 
-  // Before another theme replaces unsaved work, ask: update the theme it came from (your own,
-  // not a preset), save it as a new theme, or switch without saving. Resolves false to cancel.
+  // Before another theme replaces unsaved work, ask: update the theme it came from (not
+  // Original), save it as a new theme, or switch without saving. Resolves false to cancel.
   function askToKeep(next) {
     const dialog = byId("keep-dialog");
     const base = library.items.find(item => item.id === activeTheme.id);
-    const update = base && !isPreset(base) ? base : null;
+    const update = base && !isOriginal(base) ? base : null;
     const back = base && next.id === base.id;  // clicked the theme being changed: go back to it?
     byId("keep-title").textContent = back ? `Go back to the saved “${base.name}”?` : "Save your changes?";
     byId("keep-text").textContent = back
@@ -2835,9 +2856,7 @@
       if (choice === "update") {
         saveInto(update);
       } else if (choice === "new") {
-        library.items.unshift(newEntry(base ? `${base.name} (edited)` : nextThemeName(), themeSettings(), currentPictures()));
-        saveLibrary();
-        byId("library").scrollLeft = 0;
+        saveNew();
       }
       if (choice === "update" || choice === "new") { drawLibrary(); schedule(); }
       resolve(choice === "update" || choice === "new" || choice === "discard");
@@ -2943,13 +2962,13 @@
     if (!own) disarm();  // the ✕ itself toggles in its click handler
   }, true);
   document.addEventListener("keydown", event => { if (event.key === "Escape") disarm(); });
+  // Save new: the changes become a new theme, named ready to type over.
   byId("add-theme").addEventListener("click", async () => {
     if (!defaultTheme) return;
-    const entry = newEntry(nextThemeName(), themeSettings(), currentPictures());
-    await addToLibrary(entry);
-    activeTheme = {id: entry.id, snapshot: themeSnapshot()};
-    markActive();
-    byId("library").scrollLeft = 0;
+    await loadLibrary();
+    const entry = saveNew();
+    drawLibrary();
+    schedule();
     rename(byId("library").querySelector(`[data-id="${entry.id}"]`), entry);
   });
 

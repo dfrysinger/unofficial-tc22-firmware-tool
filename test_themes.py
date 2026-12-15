@@ -2,6 +2,7 @@ import base64
 import contextlib
 import io
 import json
+import re
 import struct
 import tempfile
 import unittest
@@ -125,6 +126,22 @@ class ShareImageCheck(unittest.TestCase):
         folder = Path(__file__).resolve().parent / "themes"
         if folder.is_dir():
             self.assertEqual(check_themes.check_folder(folder), [])
+
+    def test_every_built_in_theme_is_in_the_gallery(self):
+        # The editor's built-in themes can be changed or deleted, and Browse is how to get one
+        # back, so each must be in themes/ with the same text colors.
+        root = Path(__file__).resolve().parent
+        html = (root / "tc22_editor.html").read_text(encoding="utf-8")
+        block = html[html.index("const THEME_PRESETS = ["):html.index('["Original", {}')]
+        built_in = re.findall(r'\["([^"]+)", \{colors: \{work: "(#[0-9a-f]{6})"', block)
+        self.assertGreaterEqual(len(built_in), 7)
+        for name, work in built_in:
+            with self.subTest(name=name):
+                data = (root / "themes" / f"{name}.png").read_bytes()
+                texts = [check_themes.theme_text(body) for kind, body in check_themes.chunks(data) if kind == b"iTXt"]
+                theme = json.loads(next(text for text in texts if text))
+                self.assertEqual(theme["name"], name)
+                self.assertEqual(theme["colors"]["work"], work)
 
 
 if __name__ == "__main__":
