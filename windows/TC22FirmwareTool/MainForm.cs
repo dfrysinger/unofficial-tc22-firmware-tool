@@ -225,11 +225,11 @@ internal sealed class MainForm : Form
             {
                 FileName = Path.GetFileName(args.ResultFilePath),
                 Filter = theme
-                    ? "TC22 theme (*.tc22theme)|*.tc22theme|All files (*.*)|*.*"
+                    ? "Theme share image (*.png)|*.png|All files (*.*)|*.*"
                     : "Geeboon firmware (*.gbn)|*.gbn|All files (*.*)|*.*",
                 OverwritePrompt = true,
                 AddExtension = true,
-                DefaultExt = theme ? "tc22theme" : "gbn",
+                DefaultExt = theme ? "png" : "gbn",
             };
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {

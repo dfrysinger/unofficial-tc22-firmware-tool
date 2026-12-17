@@ -40,14 +40,13 @@ plutil -insert LSMinimumSystemVersion -string 12.0 "$plist"
 plutil -insert NSHighResolutionCapable -bool true "$plist"
 plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking": true}' "$plist"
 plutil -insert TC22ProjectDir -string "$project" "$plist"
-# Double-clicking a .tc22theme (the editor's Save theme) or a .gbn opens it here.
-# .zip and .bin are too general to take over: the app is only offered under Open With.
-plutil -insert UTExportedTypeDeclarations -json '[{"UTTypeIdentifier": "io.github.dfrysinger.tc22-theme", "UTTypeDescription": "TC22 Theme", "UTTypeConformsTo": ["public.data"], "UTTypeIconFile": "tc22-firmware-tool", "UTTypeTagSpecification": {"public.filename-extension": ["tc22theme"]}}]' "$plist"
+# Double-clicking a .gbn opens it here. .zip and .bin are too general to take over, and a PNG
+# share image is a picture first, so for those the app is only offered under Open With.
 plutil -insert UTImportedTypeDeclarations -json '[{"UTTypeIdentifier": "io.github.dfrysinger.geeboon-gbn", "UTTypeDescription": "Geeboon Firmware", "UTTypeConformsTo": ["public.data"], "UTTypeTagSpecification": {"public.filename-extension": ["gbn"]}}]' "$plist"
-plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName": "TC22 Theme", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Owner", "CFBundleTypeIconFile": "tc22-firmware-tool", "LSItemContentTypes": ["io.github.dfrysinger.tc22-theme"]}, {"CFBundleTypeName": "Geeboon Firmware", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Default", "LSItemContentTypes": ["io.github.dfrysinger.geeboon-gbn"]}, {"CFBundleTypeName": "Firmware Download", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.zip-archive", "com.apple.macbinary-archive"]}]' "$plist"
+plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName": "Geeboon Firmware", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Default", "LSItemContentTypes": ["io.github.dfrysinger.geeboon-gbn"]}, {"CFBundleTypeName": "Firmware Download", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.zip-archive", "com.apple.macbinary-archive"]}, {"CFBundleTypeName": "TC22 Theme Share Image", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.png"]}]' "$plist"
 
 codesign --force --sign - "$app"
-# Tell Launch Services about the app now, so .tc22theme files open with it right away.
+# Tell Launch Services about the app now, so .gbn files open with it right away.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" || true
 
 echo "Built: $app"

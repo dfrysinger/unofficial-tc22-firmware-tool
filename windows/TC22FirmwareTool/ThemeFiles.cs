@@ -4,14 +4,14 @@ using Microsoft.Win32;
 
 namespace TC22FirmwareTool;
 
-// Files this app opens: .tc22theme (the editor's Save theme) and firmware (.gbn, .bin, .zip).
-// Double-clicking a theme opens it here. .gbn opens here too unless another program already
-// owns it; .zip and .bin are only added to "Open with", never taken over. The association is
-// per user (HKCU), so it needs no administrator permission, and it is written on every start
-// so it follows the app if its folder moves.
+// Files this app opens: share images (a PNG with the theme inside) and firmware (.gbn, .bin,
+// .zip). .gbn opens here on a double-click unless another program already owns it; a PNG is a
+// picture first, so it, .zip and .bin are only added to "Open with", never taken over. The
+// association is per user (HKCU), so it needs no administrator permission, and it is written on
+// every start so it follows the app if its folder moves.
 internal static class ThemeFiles
 {
-    public const string Extension = ".tc22theme";
+    public const string Extension = ".png";
     private static readonly string[] FirmwareExtensions = [".gbn", ".bin", ".zip"];
     private const string ProgId = "TC22FirmwareTool.Theme";
     private const string FirmwareProgId = "TC22FirmwareTool.Firmware";
@@ -31,13 +31,13 @@ internal static class ThemeFiles
         var open = $"\"{exePath}\" \"%1\"";
         var entries = new List<(string, string, string, bool)>
         {
-            (Extension, "", ProgId, true),
-            (ProgId, "", "TC22 Theme", true),
+            (ProgId, "", "TC22 theme share image", true),
             ($@"{ProgId}\DefaultIcon", "", $"\"{exePath}\",0", true),
             ($@"{ProgId}\shell\open\command", "", open, true),
             (FirmwareProgId, "", "Firmware for the Unofficial TC22 Firmware Tool", true),
             ($@"{FirmwareProgId}\shell\open\command", "", open, true),
             (".gbn", "", FirmwareProgId, false),
+            ($@"{Extension}\OpenWithProgids", ProgId, "", true),
         };
         foreach (var ext in FirmwareExtensions)
         {

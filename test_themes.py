@@ -128,11 +128,11 @@ class ShareImageCheck(unittest.TestCase):
             self.assertEqual(check_themes.check_folder(folder), [])
 
     def test_every_built_in_theme_is_in_the_gallery(self):
-        # The editor's built-in themes can be changed or deleted, and Browse is how to get one
+        # The editor's built-in themes can be changed or deleted, and the gallery is how to get one
         # back, so each must be in themes/ with the same text colors.
         root = Path(__file__).resolve().parent
         html = (root / "tc22_editor.html").read_text(encoding="utf-8")
-        block = html[html.index("const THEME_PRESETS = ["):html.index('["Original", {}')]
+        block = html[html.index("const THEME_PRESETS = ["):html.index('["Stock", {}')]
         built_in = re.findall(r'\["([^"]+)", \{colors: \{work: "(#[0-9a-f]{6})"', block)
         self.assertGreaterEqual(len(built_in), 7)
         for name, work in built_in:

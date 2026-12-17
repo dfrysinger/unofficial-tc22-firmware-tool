@@ -1019,10 +1019,12 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
     template = Path(__file__).with_suffix(".html").read_bytes().replace(b"{{version}}", VERSION.encode())
     favicon_path = Path(__file__).with_name("icons") / "tc22-firmware-tool.ico"
     favicon = favicon_path.read_bytes() if favicon_path.is_file() else None
-    # The station pictures framing the preview: plain, and with its cable while one is plugged in.
+    # The station pictures framing the preview: plain, and with its cable while one is plugged in;
+    # the knob in three layers (base, the tick that turns, the shine over it); the knob's hint icon.
     pictures = {
         f"/{name.removeprefix('tc22_').replace('_', '-')}": path.read_bytes()
-        for name in ("tc22_station.webp", "tc22_station_cord.webp")
+        for name in ("tc22_station.webp", "tc22_station_cord.webp", "tc22_knob_base.webp",
+                     "tc22_knob_tick.webp", "tc22_knob_shine.webp", "tc22_surprise.webp")
         if (path := Path(__file__).with_name(name)).is_file()
     }
     # The emulator isn't safe to run on two threads at once, and the browser asks for

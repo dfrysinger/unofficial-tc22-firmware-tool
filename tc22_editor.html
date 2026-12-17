@@ -92,7 +92,7 @@
   .firmware-bar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
   .firmware-bar button { margin-left: 6px; padding: 4px 10px; }
 
-  /* The station render frames the live screen; its knob steps through the screens. */
+  /* The station render frames the live screen. */
   .stage { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
            padding: 16px; border: 1px solid #222b35; border-radius: 14px; background: radial-gradient(ellipse at 50% 45%, #1d2631, #0c1014 72%); }
   .station-art { position: relative; width: 640px; max-width: 100%; aspect-ratio: 1600 / 891; flex: none; }
@@ -102,9 +102,24 @@
   /* With a station plugged in, the picture with its cable; the cable fades out below. */
   .station-art > img.cord { height: auto; bottom: auto;
                             -webkit-mask-image: linear-gradient(#000 80%, #0000); mask-image: linear-gradient(#000 80%, #0000); }
-  .knob { position: absolute; left: 73.5%; top: 36%; width: 17%; height: 30.5%; border-radius: 50%; border: 0; padding: 0;
+  /* The knob is Surprise me. Three layers cut from one picture: the base, the tick, and the shine
+     and rim on top. Only the tick turns, under reflections that stay put as a real knob's do. */
+  .knob { position: absolute; left: 70.54%; top: 30.59%; width: 23.62%; aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0;
           background: none; cursor: pointer; }
-  .knob:focus-visible { outline: 2px solid #9de8fa; outline-offset: 4px; }
+  .knob img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .knob .tick { transition: transform 1.5s cubic-bezier(.15,.6,.2,1); }
+  .knob:focus-visible { outline: 2px solid #9de8fa; outline-offset: -6px; }
+  /* Its hint: an arc around the knob, a line out, and the icon. Shown for a moment at launch and on hover. */
+  .knob-hint { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none;
+               opacity: 0; transition: opacity .6s; }
+  .knob-hint.show { opacity: 1; transition: opacity .25s; }
+  /* The roll: earlier themes' pictures run past on the screen while the new one is drawn. */
+  .screen .reel { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; opacity: 1; transition: opacity .3s; }
+  .screen .reel > div { position: absolute; inset: 0; filter: blur(1.2px) saturate(1.2); }
+  .screen .reel img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .screen .reel::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#000a, transparent 22%, transparent 78%, #000a); }
+  .screen .reel.done { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .knob .tick { transition: none; } }
   #message { margin: 0; color: #ffadad; text-align: center; }
   #message:empty { display: none; }
   /* A screen: the background, the pattern, then the firmware's text and icons with transparency.
@@ -251,6 +266,11 @@
   .lib-actions { display: flex; gap: 2px; margin-right: -6px; }
   .lib-actions .quiet { padding: 2px 6px; font-size: 12px; color: #9de8fa; }
   .lib-actions .quiet:hover { color: #c9f4ff; }
+  .lib-actions .icon-btn { width: 26px; height: 24px; }
+  /* Small square icon buttons: + New and the gallery beside Themes, ⋯ at the top right. */
+  .icon-btn { display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: #9de8fa; cursor: pointer; }
+  .icon-btn:hover { background: #1b2530; color: #c9f4ff; }
+  .icon-btn:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
   /* Like a card's Save: there only while there's something to save. */
   .save-new { margin: 0 4px 0 2px; padding: 2px 10px; border: 0; border-radius: 11px; background: #9de8fa; color: #06202a;
               font: 600 11px system-ui; cursor: pointer; align-self: center; }
@@ -418,8 +438,20 @@
   /* Actions. The status line says what's needed before sending. */
   .actions { flex-wrap: wrap; gap: 10px 14px; }
   .actions .station { flex: 1; min-width: 200px; }
-  .actions.sending .quiet, .actions.sending #download { display: none; }  /* nothing else to do mid-send */
+  .actions.sending .quiet { display: none; }  /* nothing else to do mid-send */
   #share { margin-left: auto; }
+  /* ⋯ at the top right: what most people don't need often. */
+  .more-wrap { position: relative; flex: none; }
+  .more-wrap > .icon-btn { width: 34px; height: 32px; color: #bfccd7; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 230px; padding: 6px; display: grid;
+          background: #17202a; border: 1px solid #2c3845; border-radius: 10px; box-shadow: 0 14px 34px rgb(0 0 0 / 50%); }
+  .menu[hidden] { display: none; }
+  .menu button { display: flex; justify-content: space-between; gap: 18px; padding: 7px 10px; border: 0; border-radius: 6px;
+                 background: none; color: #eef3f8; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .menu button:hover:not(:disabled), .menu button:focus-visible { background: #22303d; outline: none; }
+  .menu button:disabled { color: #5d6a77; cursor: default; }
+  .menu kbd { font: inherit; color: #7d8a97; }
+  .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #2c3845; }
   .station { margin: 0; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
   .station:empty { display: none; }
   .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; transform: translateY(-1px); }
@@ -515,6 +547,17 @@
     <span id="firmware-name" class="file"></span>
     <button id="change-firmware" type="button" class="secondary">Change…</button>
   </div>
+  <div class="more-wrap" id="more-wrap">
+    <button id="more" type="button" class="icon-btn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+    <div id="more-menu" class="menu" role="menu" hidden>
+      <button id="open-theme" type="button" role="menuitem" title="Open a share image someone sent you. Its theme is added to your themes and used.">Open theme… <kbd id="open-key">⌘O</kbd></button>
+      <button id="download" type="button" role="menuitem" disabled title="Save the firmware with this theme as a .gbn file, to send to the station later or by hand">Save firmware file…</button>
+      <hr>
+      <button id="reset-stock" type="button" role="menuitem" title="Go back to the firmware's own look">Reset to Stock</button>
+    </div>
+    <input id="theme-file" type="file" accept=".png,image/png" hidden>
+  </div>
 </header>
 <section id="drop-view" class="drop-view" hidden>
   <label class="dropzone" id="dropzone">
@@ -540,7 +583,8 @@
         </div>
         <img src="/station.webp" alt="" id="station-plain">
         <img src="/station-cord.webp" alt="" id="station-cord" class="cord" hidden>
-        <button class="knob" id="knob" type="button" aria-label="Show the next screen"></button>
+        <button class="knob" id="knob" type="button" aria-label="Surprise me: a random theme" title="Surprise me"><img src="/knob-base.webp" alt=""><img class="tick" id="knob-tick" src="/knob-tick.webp" alt=""><img src="/knob-shine.webp" alt=""></button>
+        <svg class="knob-hint" id="knob-hint" viewBox="0 0 1600 891" aria-hidden="true"></svg>
       </div>
       <p id="message" role="alert"></p>
     </section>
@@ -551,11 +595,11 @@
       <div class="library-head">
         <h2 id="library-heading">Themes</h2>
         <span class="lib-actions">
-          <button id="surprise" type="button" class="quiet" title="A random theme with colors that go together and text that reads clearly. Press again for another.">Surprise me</button>
           <button id="add-theme" type="button" class="save-new" hidden title="Save your changes as a new theme, leaving the theme you started from as it was">Save new</button>
-          <button id="browse-themes" type="button" class="quiet" title="Themes other people made, from the gallery on GitHub. The app goes online only when you open this.">Browse</button>
-          <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file or a share image someone sent you. It's added to your library and used.">Import</button>
-          <input id="theme-file" type="file" accept=".tc22theme,.png" hidden>
+          <button id="new-theme" type="button" class="icon-btn" aria-label="New theme" title="New theme: a blank black screen with the firmware's text colors">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button id="browse-themes" type="button" class="icon-btn" aria-label="Theme gallery" title="Theme gallery: themes other people made, from GitHub. The app goes online only when you open this.">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
         </span>
       </div>
       <div class="library" id="library" role="list" aria-labelledby="library-heading"></div>
@@ -701,12 +745,10 @@
   </aside>
 </main>
 <footer id="actions" class="actions" hidden>
+  <button id="send" type="button" class="primary" disabled>Send to station</button>
   <p id="station" class="station" role="status"></p>
   <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
-  <button id="share" type="button" class="secondary" title="Save a picture of this theme on the station to post anywhere. The theme is inside the picture: drop it into this app (or Import it) to use it.">Share image</button>
-  <button id="save-theme" type="button" class="secondary" title="Save the current theme as a .tc22theme file to share or keep. It works with any firmware version.">Save theme file</button>
-  <button id="download" type="button" class="secondary" disabled title="Save the firmware with this theme, to send to the station later">Save firmware</button>
-  <button id="send" type="button" class="primary" disabled>Send to station</button>
+  <button id="share" type="button" class="secondary" title="Save a picture of this theme on the station, to post or send. The theme is inside the picture: drop it into this app, or open it with Open theme, to use it.">Share theme</button>
 </footer>
 </div>
 <dialog id="station-help-dialog" class="dialog" aria-labelledby="station-help-title">
@@ -748,7 +790,7 @@
   <p id="gallery-status" class="gallery-note" role="status"></p>
   <div id="gallery-grid" class="gallery-grid" role="list" aria-labelledby="gallery-title"></div>
   <form method="dialog" class="dialog-actions">
-    <a id="gallery-submit" class="quiet" href="https://github.com/dfrysinger/unofficial-tc22-firmware-tool/tree/main/themes#readme" target="_blank" rel="noopener" title="How to add your theme: make a Share image and send it to the gallery on GitHub">Submit yours</a>
+    <a id="gallery-submit" class="quiet" href="https://github.com/dfrysinger/unofficial-tc22-firmware-tool/tree/main/themes#readme" target="_blank" rel="noopener" title="How to add your theme: make a picture with Share theme and send it to the gallery on GitHub">Submit yours</a>
     <span class="spacer"></span>
     <button id="gallery-retry" type="button" class="secondary" hidden>Try again</button>
     <button class="primary">Close</button>
@@ -764,7 +806,7 @@
       <dt>Any error message</dt><dd>The install failed. Reconnect and send stock firmware to recover.</dd>
     </dl>
   </div>
-  <form method="dialog" class="dialog-actions"><button id="send-manual" type="button" class="quiet" hidden>Copy it by hand instead</button><button class="primary" autofocus>OK</button></form>
+  <form method="dialog" class="dialog-actions"><button id="send-manual" type="button" class="quiet" hidden>Copy it by hand instead</button><button id="send-save" type="button" class="quiet" hidden title="Save the firmware with this theme as a .gbn file, to send to the station later or copy to it by hand">Save the firmware file</button><span class="spacer"></span><button class="primary" autofocus>OK</button></form>
 </dialog>
 <script>
   const descriptions = {
@@ -1389,7 +1431,7 @@
     if (old) URL.revokeObjectURL(old);
   }
 
-  // ---- Screen picker: thumbnails below, and the station's knob ----
+  // ---- Screen picker: the thumbnails below the station ----
   function selectState(index, focus = false) {
     currentState = index;
     byId("states").querySelectorAll("button").forEach((tab, i) => {
@@ -1422,7 +1464,6 @@
     });
     selectState(0);
   }
-  byId("knob").addEventListener("click", () => selectState((currentState + 1) % stateNames.length));
 
   // The station picture fills the stage without overflowing it.
   function fitStation() {
@@ -2497,7 +2538,7 @@
   const inRange = (value, low, high) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
   history.scrollRestoration = "manual";
 
-  // The theme itself: what a .tc22theme file holds (besides the pictures).
+  // The theme itself: what a share image carries (besides the pictures).
   function themeSettings() {
     return {
       colors: colors(),
@@ -2533,9 +2574,9 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify({...themeSettings(), ...viewSettings()})); } catch {}
   }
 
-  // ---- Theme files ----
-  // A .tc22theme file is JSON: the settings above plus the pictures, base64. It holds no
-  // firmware, so it works with any firmware version the editor can load.
+  // ---- The theme inside a share image ----
+  // JSON: the settings above plus the pictures, base64. It holds no firmware, so it works with
+  // any firmware version the editor can load.
   const THEME_FORMAT = "tc22-theme";
   const THEME_LIMITS = {photo: 12 * 1024 * 1024, overlay: 3 * 1024 * 1024};  // base64 characters
   const currentPictures = () => ({
@@ -2552,9 +2593,6 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
-  byId("save-theme").addEventListener("click", () => {
-    saveAs(new Blob([JSON.stringify(themeFile())], {type: "application/octet-stream"}), ".tc22theme");
-  });
 
   // ---- Share image: the theme on the station, with the theme file inside the PNG ----
   // Stored as a standard iTXt text chunk, keyword "tc22theme". Sites that re-encode pictures drop
@@ -2684,25 +2722,33 @@
       button.textContent = label;
     }
   });
+  // Open theme (in the ⋯ menu, or ⌘O / Ctrl+O): a share image someone sent.
   byId("open-theme").addEventListener("click", () => byId("theme-file").click());
-  byId("theme-file").addEventListener("change", async () => {
+  byId("open-key").textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘O" : "Ctrl+O";
+  document.addEventListener("keydown", event => {
+    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "o") return;
+    if (byId("editor-view").hidden) return;
+    event.preventDefault();
+    byId("theme-file").click();
+  });
+  byId("theme-file").addEventListener("change", () => {
     const file = byId("theme-file").files[0];
     byId("theme-file").value = "";
-    if (!file) return;
-    if (isTheme(file.name)) return openTheme(file);
+    if (file) openShared(file);
+  });
+  // A share image's theme is added to the library and used; any other picture gets a word why not.
+  async function openShared(file) {
     const shared = await sharedTheme(file);
     if (shared) openTheme(file, shared);
-    else status(`"${file.name}" is a picture without a theme inside. Share images made by this app have one.`);
-  });
-  const isTheme = name => /\.tc22theme$/i.test(name);
-  // The Mac and Windows apps call this with a file that was double-clicked or opened with
-  // the app: a theme, or firmware (.gbn, .bin or .zip). False means the editor is still
-  // starting, and the app tries again shortly.
+    else status(`"${file.name}" has no theme inside. Use the picture from Share theme as it is: a screenshot or an edited copy loses the theme.`);
+  }
+  // The Mac and Windows apps call this with a file that was double-clicked, opened with the app,
+  // or chosen with File > Open: a share image, or firmware (.gbn, .bin or .zip). False means the
+  // editor is still starting, and the app tries again shortly.
   window.tc22OpenFile = (name, base64) => {
     if (!byId("loading").hidden) return false;
-    const file = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name);
-    if (isTheme(name)) openTheme(file);
-    else if (/\.png$/i.test(name)) sharedTheme(file).then(shared => shared && openTheme(file, shared));
+    const file = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name, /\.png$/i.test(name) ? {type: "image/png"} : {});
+    if (/\.png$/i.test(name)) openShared(file);
     else chooseFirmware(file);
     return true;
   };
@@ -2711,7 +2757,7 @@
 
   // ---- Theme library ----
   // A row of themes: the built-in ones to start from (yours to change or delete; the gallery has
-  // them all, in themes/), themes you saved, and shared files you opened. Original, the firmware's
+  // them all, in themes/), themes you saved, and shared images you opened. Stock, the firmware's
   // own theme, can't be changed or deleted.
   // Each card's picture is the Work screen as the firmware draws that theme, rendered when
   // the editor is otherwise idle and kept per firmware version. Stored in IndexedDB.
@@ -2735,10 +2781,10 @@
     ["Paper", {colors: {work: "#2b2118", sleep: "#5b4a36", shutdown: "#8a2f1d", info: "#4a3f33"},
       background: "color", fill: "solid", solid: "#ece3d0",
       pattern: {on: true, kind: "diagonal", opacity: 10, size: 6, color: "#8a7a5c"}}],
-    ["Original", {}, "preset-original"],  // the firmware's own theme, always last
+    ["Stock", {}, "preset-original"],  // the firmware's own theme, always last
   ];
-  const ORIGINAL = "preset-original";
-  const isOriginal = item => item?.id === ORIGINAL;
+  const STOCK = "preset-original";
+  const isStock = item => item?.id === STOCK;
   const library = {items: [], loaded: null};
   let defaultTheme = null;  // the firmware's own theme, which every theme starts from
   let activeTheme = {id: null, snapshot: null};
@@ -2751,9 +2797,8 @@
       else {  // first run: start with the presets
         library.items = THEME_PRESETS.map(([name, theme, id], index) => ({...newEntry(name, theme), id: id || `preset-${index}`}));
       }
-      // The firmware's own theme sits at the end (libraries started before kept it first, as preset-0).
-      const original = library.items.findIndex(item => item.id === ORIGINAL || (item.id === "preset-0" && item.name === "Original"));
-      if (original >= 0) library.items.push(Object.assign(library.items.splice(original, 1)[0], {id: ORIGINAL, theme: {}}));
+      const stock = library.items.find(isStock);
+      if (stock?.name === "Original") stock.name = "Stock";  // its name before
       saveLibrary();
     });
     return library.loaded;
@@ -2781,8 +2826,8 @@
       card.classList.toggle("edited", mine && changed);
       card.querySelector(".lib-apply").setAttribute("aria-pressed", String(mine && !changed));
       // Changes can be saved into the theme they started from (Save), or as a new one (Save new,
-      // above the row). Original stays the firmware's own: it has only Save new, and no Delete.
-      const original = isOriginal({id: card.dataset.id});
+      // above the row). Stock stays the firmware's own: it has only Save new, and no Delete.
+      const original = isStock({id: card.dataset.id});
       card.querySelector(".lib-save").hidden = !(mine && changed && !original);
       const name = card.querySelector(".lib-name").textContent, remove = card.querySelector(".lib-del");
       remove.hidden = original && !(mine && changed);
@@ -2813,10 +2858,10 @@
     return `My theme ${Math.max(0, ...mine) + 1}`;
   };
   // The current theme as a new library theme, first in the row and the one now in use. Named
-  // after the theme it started from (not Original, which is every theme's start).
+  // after the theme it started from (not Stock, which is every theme's start).
   function saveNew() {
     const base = library.items.find(item => item.id === activeTheme.id);
-    const entry = newEntry(base && !isOriginal(base) ? `${base.name} (edited)` : nextThemeName(), themeSettings(), currentPictures());
+    const entry = newEntry(base && !isStock(base) ? `${base.name} (edited)` : nextThemeName(), themeSettings(), currentPictures());
     library.items.unshift(entry);
     activeTheme = {id: entry.id, snapshot: themeSnapshot()};
     saveLibrary();
@@ -2826,11 +2871,11 @@
   }
 
   // Before another theme replaces unsaved work, ask: update the theme it came from (not
-  // Original), save it as a new theme, or switch without saving. Resolves false to cancel.
+  // Stock), save it as a new theme, or switch without saving. Resolves false to cancel.
   function askToKeep(next) {
     const dialog = byId("keep-dialog");
     const base = library.items.find(item => item.id === activeTheme.id);
-    const update = base && !isOriginal(base) ? base : null;
+    const update = base && !isStock(base) ? base : null;
     const back = base && next.id === base.id;  // clicked the theme being changed: go back to it?
     byId("keep-title").textContent = back ? `Go back to the saved “${base.name}”?` : "Save your changes?";
     byId("keep-text").textContent = back
@@ -2970,6 +3015,43 @@
     drawLibrary();
     schedule();
     rename(byId("library").querySelector(`[data-id="${entry.id}"]`), entry);
+  });
+
+  // + New: a blank canvas (the firmware's text colors on black, no picture), first in the row and
+  // named ready to type over. Unsaved changes are asked about first, as for any theme.
+  byId("new-theme").addEventListener("click", async () => {
+    if (!defaultTheme) return;
+    await loadLibrary();
+    const entry = newEntry(nextThemeName(), {background: "color", fill: "solid", solid: "#000000"});
+    if (unsavedWork() && !(await askToKeep(entry))) return;
+    library.items.unshift(entry);
+    saveLibrary();
+    await useTheme(entry, {ask: false});
+    drawLibrary();
+    schedule();
+    byId("library").scrollLeft = 0;
+    rename(byId("library").querySelector(`[data-id="${entry.id}"]`), entry);
+  });
+  byId("reset-stock").addEventListener("click", async () => {
+    await loadLibrary();
+    useTheme(library.items.find(isStock) || {id: STOCK, name: "Stock", theme: {}});
+  });
+  // The ⋯ menu: opens on click, closes on a choice, a click elsewhere, or Escape.
+  const moreButton = byId("more"), moreMenu = byId("more-menu");
+  const closeMenu = () => { moreMenu.hidden = true; moreButton.setAttribute("aria-expanded", "false"); };
+  moreButton.addEventListener("click", () => {
+    if (!moreMenu.hidden) return closeMenu();
+    moreMenu.hidden = false;
+    moreButton.setAttribute("aria-expanded", "true");
+    moreMenu.querySelector("button:not(:disabled)")?.focus();
+  });
+  moreMenu.addEventListener("click", event => { if (event.target.closest("button:not(:disabled)")) closeMenu(); });
+  document.addEventListener("pointerdown", event => { if (!moreMenu.hidden && !byId("more-wrap").contains(event.target)) closeMenu(); });
+  moreMenu.addEventListener("keydown", event => {
+    const items = [...moreMenu.querySelectorAll("button:not(:disabled)")], at = items.indexOf(document.activeElement);
+    const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+    if (step) { event.preventDefault(); items[(at + step + items.length) % items.length]?.focus(); }
+    else if (event.key === "Escape") { closeMenu(); moreButton.focus(); }
   });
 
   let renaming = false;
@@ -3122,7 +3204,61 @@
     theme.colors = Object.fromEntries(Object.entries(text).map(([name, hex]) => [name, reads(hex) ? hex : readableColor(hex, behind)]));
     return theme;
   }
-  byId("surprise").addEventListener("click", () => useTheme({id: "surprise", name: "a surprise theme", theme: surpriseTheme()}));
+  // The knob: a click turns it (only the tick; the shine stays put) and runs earlier themes past
+  // on the screen like a slot machine while the surprise is drawn. Its hint (an arc, a line and an
+  // icon) shows for a moment once the editor opens, then again whenever the knob is hovered.
+  const knob = byId("knob"), knobHint = byId("knob-hint");
+  const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let knobTurn = 0, rolling = false, hintTimer;
+  {
+    // Station picture coordinates (1600 x 891): the knob's center and the hint's arc.
+    const cx = 1317.5, cy = 461.5, arc = 192, angle = -135;
+    const pt = (deg, r) => [cx + r * Math.cos(deg * Math.PI / 180), cy + r * Math.sin(deg * Math.PI / 180)].map(v => v.toFixed(1));
+    const [x0, y0] = pt(angle - 38, arc), [x1, y1] = pt(angle + 38, arc);
+    const [lx0, ly0] = pt(angle, arc + 5), [lx1, ly1] = pt(angle, arc + 85), [bx, by] = pt(angle, arc + 180);
+    knobHint.innerHTML = `<path d="M ${x0} ${y0} A ${arc} ${arc} 0 0 1 ${x1} ${y1}" stroke="rgb(190 205 218 / 55%)" stroke-width="8" fill="none" stroke-linecap="round"/>`
+      + `<path d="M ${lx0} ${ly0} L ${lx1} ${ly1}" stroke="rgb(190 205 218 / 45%)" stroke-width="5" fill="none" stroke-linecap="round"/>`
+      + `<image href="/surprise.webp" x="${bx - 100}" y="${by - 53}" width="200" height="106"/>`;
+  }
+  const showHint = on => { clearTimeout(hintTimer); knobHint.classList.toggle("show", on && !rolling); };
+  const flashHint = () => { showHint(true); hintTimer = setTimeout(() => { if (!knob.matches(":hover")) showHint(false); }, 1100); };
+  knob.addEventListener("mouseenter", () => showHint(true));
+  knob.addEventListener("mouseleave", () => showHint(false));
+  knob.addEventListener("focus", () => { if (knob.matches(":focus-visible")) showHint(true); });
+  knob.addEventListener("blur", () => showHint(false));
+  function spinReel() {
+    const pictures = library.items.map(item => item.thumb?.url).filter(Boolean);
+    if (pictures.length < 2 || stillMotion.matches) return null;
+    const start = Math.floor(Math.random() * pictures.length);
+    const reel = Object.assign(document.createElement("div"), {className: "reel"}), strip = document.createElement("div");
+    for (let i = 0; i < 14; i++) strip.append(Object.assign(new Image(), {src: pictures[(start + i) % pictures.length], alt: ""}));
+    reel.append(strip);
+    byId("screen").append(reel);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      strip.style.transition = "transform 1.5s cubic-bezier(.15,.6,.2,1)";
+      strip.style.transform = `translateY(-${(strip.children.length - 1) * 100}%)`;
+    }));
+    return reel;
+  }
+  async function roll() {
+    if (rolling || !defaultTheme) return;
+    const item = {id: "surprise", name: "a surprise theme", theme: surpriseTheme()};
+    if (unsavedWork() && !(await askToKeep(item))) return;
+    rolling = true;
+    showHint(false);
+    knobTurn += 150 + Math.round(Math.random() * 120);
+    byId("knob-tick").style.transform = `rotate(${knobTurn}deg)`;
+    const reel = spinReel(), started = performance.now();
+    try {
+      await useTheme(item, {ask: false});
+    } finally {
+      await new Promise(done => setTimeout(done, Math.max(0, (reel ? 1500 : 0) - (performance.now() - started))));
+      reel?.classList.add("done");
+      setTimeout(() => reel?.remove(), 350);
+      rolling = false;
+    }
+  }
+  knob.addEventListener("click", roll);
 
   // ---- Match photo: text colors from the photo's own colors, each made to read clearly ----
   // The photo's main colors come from the background as the station shows it (filters and all), by
@@ -3303,23 +3439,17 @@
 
   // Opening a theme before any firmware is chosen: it is stored where the editor keeps its
   // own settings and the page reloads, so it goes through the same checks as a saved session.
-  async function openTheme(file, shared = null) {
-    let theme = shared;
-    try {
-      if (!theme && file.size > 20 * 1024 * 1024) throw new Error();
-      theme ??= JSON.parse(await file.text());
-      if (!theme || theme.format !== THEME_FORMAT || theme.version !== 1) throw new Error();
-    } catch {
-      status(`"${file.name}" isn't a TC22 theme file this editor can open.`);
+  async function openTheme(file, theme) {
+    if (!theme || theme.format !== THEME_FORMAT || theme.version !== 1) {
+      status(`"${file.name}" holds a theme this editor can't open.`);
       return;
     }
     const {format, version, pictures, name, ...settings} = theme;
     const photoFile = picture(pictures?.photo, THEME_LIMITS.photo) ? pictures.photo : null;
     const overlayFile = picture(pictures?.overlay, THEME_LIMITS.overlay) ? pictures.overlay : null;
-    // A theme file is named by its file name (renaming the file renames the theme); a share image
-    // by the name inside it, since chat apps rename pictures ("image (1).png").
+    // Named by the name inside it, since chat apps rename pictures ("image (1).png").
     const stored = typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : "";
-    const title = (shared && stored) || file.name.replace(/\.(tc22theme|png)$/i, "") || stored || "Shared theme";
+    const title = stored || file.name.replace(/\.png$/i, "") || "Shared theme";
     const entry = newEntry(title, settings, {photo: photoFile, overlay: overlayFile});
     if (restored) {  // the editor is open: add it to the library and use it now
       addToLibrary(entry);
@@ -3550,9 +3680,8 @@
     dropTargets.forEach(id => byId(id).classList.remove("over"));
     const file = event.dataTransfer.files[0];
     if (!file || !byId("loading").hidden) return;
-    const shared = !isTheme(file.name) && await sharedTheme(file);
+    const shared = await sharedTheme(file);
     if (shared) openTheme(file, shared);  // a share image: the theme inside it, not a photo
-    else if (isTheme(file.name)) openTheme(file);
     else if (!byId("drop-view").hidden || isFirmware(file.name)) chooseFirmware(file);
     else if (/^image\//.test(file.type) && onOverlayCard(event)) useOverlay(file);
     else if (/^image\//.test(file.type)) { selectKind("photo"); usePhoto(file); }
@@ -3684,12 +3813,20 @@
   });
 
   sendButton.addEventListener("click", () => transfer("/send"));
+  // A send that didn't work can still leave the user with the file, to send later or copy by hand.
+  const saveInstead = byId("send-save");
+  saveInstead.addEventListener("click", () => {
+    byId("send-result").close();
+    download.click();
+  });
+  const offerSave = () => { saveInstead.hidden = download.disabled; };
 
   // "/send" writes to the station; "/prepare" (Windows) opens File Explorer for a manual copy.
   async function transfer(endpoint) {
     const panel = byId("send-result");
     const preparing = endpoint === "/prepare";
     manualButton.hidden = true;
+    saveInstead.hidden = true;
     sending = true;
     syncSend();
     sendButton.classList.add("working");
@@ -3731,6 +3868,7 @@
         panel.className = "dialog failed";
         byId("send-summary").textContent = "Not sent: Windows didn't give permission to write to the station. You can copy the file to it by hand instead.";
         manualButton.hidden = false;
+        offerSave();
         panel.showModal();
       } else if (!result.cancelled) {  // cancelling the password dialog needs no message
         // A write that failed partway leaves the station mid-update: follow the guide, not a fallback.
@@ -3740,6 +3878,7 @@
         byId("send-guide-intro").textContent = "";
         byId("send-guide").hidden = !partway;
         manualButton.hidden = preparing || partway || !manualAvailable;
+        if (!preparing) offerSave();
         panel.showModal();
       }
     } catch (error) {
@@ -3748,6 +3887,7 @@
         ? `Could not prepare transfer: ${error.message}`
         : `Not sent: ${error.message}`;
       byId("send-guide").hidden = true;
+      if (!preparing) offerSave();
       panel.showModal();
     } finally {
       sending = false;
@@ -3845,6 +3985,7 @@
         await firstPreview();  // otherwise the empty preview frame flashes its own spinner
         byId("loading").hidden = true;
         sessionStorage.removeItem("tc22-wait");
+        setTimeout(flashHint, 600);
       } else showDrop(false);
     } catch (error) {
       showDrop(false);

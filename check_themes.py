@@ -107,7 +107,7 @@ def check_share_image(path):
         raise ValueError(f"it is {len(data) / 1048576:.1f} MiB; the gallery takes up to 4 MiB")
     found = chunks(data)
     if found[0][0] != b"IHDR" or struct.unpack(">II", found[0][1][:8]) != SIZE:
-        raise ValueError("it isn't 1200 x 1000; use the picture from Share image as it is")
+        raise ValueError("it isn't 1200 x 1000; use the picture from Share theme as it is")
     texts = []
     for kind, body in found:
         if kind == b"iTXt" and (text := theme_text(body)) is not None:
@@ -115,7 +115,7 @@ def check_share_image(path):
         elif kind not in PICTURE_CHUNKS:
             raise ValueError(f"it carries a {kind.decode('latin-1')!r} chunk; only the picture and the theme are allowed")
     if len(texts) != 1:
-        raise ValueError("it has no theme inside; use the picture from Share image, not a screenshot or an edited copy")
+        raise ValueError("it has no theme inside; use the picture from Share theme, not a screenshot or an edited copy")
     try:
         theme = json.loads(texts[0])
     except ValueError:

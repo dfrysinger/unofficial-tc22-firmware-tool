@@ -40,6 +40,10 @@ for %%F in (
   "tc22_replay_image.py"
   "tc22_station.webp"
   "tc22_station_cord.webp"
+  "tc22_knob_base.webp"
+  "tc22_knob_tick.webp"
+  "tc22_knob_shine.webp"
+  "tc22_surprise.webp"
   "tc22_theme.py"
   "tc22_windows.py"
 ) do (

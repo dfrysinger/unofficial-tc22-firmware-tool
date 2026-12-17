@@ -7,6 +7,7 @@
 // it runs under has Full Disk Access, so the grant goes to this app alone.
 
 import Cocoa
+import UniformTypeIdentifiers
 import WebKit
 
 let port = 8765  // fixed, so the page's saved firmware and settings survive restarts
@@ -47,17 +48,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    // MARK: - Files opened from Finder: themes and firmware
+    // MARK: - Files opened from Finder or File > Open: share images (a theme inside) and firmware
 
-    static let openable: Set<String> = ["tc22theme", "gbn", "bin", "zip"]
-    static let droppable = openable.union(["png"])  // a share image carries a theme
+    static let openable: Set<String> = ["png", "gbn", "bin", "zip"]
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let file = urls.last(where: { Self.openable.contains($0.pathExtension.lowercased()) }) else { return }
+        open(file)
+    }
+
+    func open(_ file: URL) {
         pendingFile = file
         deliveryTries = 0
         window?.makeKeyAndOrderFront(nil)
         deliverFile()
+    }
+
+    @objc func openDocument(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = Self.openable.compactMap { UTType(filenameExtension: $0) }
+        panel.canChooseDirectories = false
+        panel.message = "Choose a theme's share image, or firmware (.gbn, .bin or .zip)"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let file = panel.url else { return }
+            self?.open(file)
+        }
     }
 
     // The page takes it from here (tc22OpenFile in tc22_editor.html). While the editor is
@@ -224,11 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         // "Save as" sheet. Open it like a file opened from Finder instead (or ignore it).
         if let url = action.request.url, url.isFileURL {
             decisionHandler(.cancel)
-            if Self.droppable.contains(url.pathExtension.lowercased()) {
-                pendingFile = url
-                deliveryTries = 0
-                deliverFile()
-            }
+            if Self.openable.contains(url.pathExtension.lowercased()) { open(url) }
             return
         }
         if action.shouldPerformDownload { return decisionHandler(.download) }
@@ -280,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 
-    // MARK: - Menus (Edit is what makes copy and paste work in text fields)
+    // MARK: - Menus (File > Open for share images and firmware; Edit makes copy and paste work in text fields)
 
     func buildMenu() {
         let main = NSMenu()
@@ -291,6 +302,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         appMenu.addItem(withTitle: "Quit Unofficial TC22 Firmware Tool", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
+
+        let fileItem = NSMenuItem()
+        let file = NSMenu(title: "File")
+        file.addItem(withTitle: "Open…", action: #selector(openDocument(_:)), keyEquivalent: "o")
+        fileItem.submenu = file
+        main.addItem(fileItem)
 
         let editItem = NSMenuItem()
         let edit = NSMenu(title: "Edit")
