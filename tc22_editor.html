@@ -2939,7 +2939,10 @@
   // share images all use it, so a setting reaches all of them or none. The pattern goes through
   // whole: the server checks every field, and a new one can't be left behind here.
   function themeEdits(item, state = stateIds[0]) {
-    const theme = {...defaultTheme, ...item.theme, colors: {...defaultTheme.colors, ...item.theme?.colors}};
+    // The first screen is asked for while the editor starts, before the firmware's own theme is
+    // known; the editor's settings are complete then, so they stand alone.
+    const base = defaultTheme || {};
+    const theme = {...base, ...item.theme, colors: {...base.colors, ...item.theme?.colors}};
     const fill = theme.background !== "color" ? "photo" : ["solid", "linear", "radial"].includes(theme.fill) ? theme.fill : "solid";
     const sorted = [...theme.stops].sort((a, b) => a.position - b.position);
     const backgroundFill = fill === "photo" ? null
